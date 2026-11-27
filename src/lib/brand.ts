@@ -13,7 +13,7 @@ export const BRAND = {
   lema: "Gastos de viaje",
   descripcion: "Sistema de gestión de viáticos y gastos corporativos",
   /** Ejemplo que se muestra en el campo de correo del login */
-  correoEjemplo: "usuario@zapata.com",
+  correoEjemplo: "usuario@zapata.com.mx",
   /** Colores de la interfaz del sistema (barra de estado, pantalla de arranque) */
   colorOscuro: "#05070a",
   colorClaro: "#f5f5f7",

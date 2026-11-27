@@ -52,6 +52,8 @@ Conviene hacerla con una cuenta de la organización que vaya a ser la "dueña" d
 
 6. **Dar de alta a las personas**: entra a la URL, ve a Administración → Usuarios y registra a cada quien con su correo de Google, rol, centro y gerente. Quien no esté dado de alta ve una pantalla de "sin acceso". Después ajusta Centros, Divisiones, Catálogo de gastos y Límites: los que carga `setup` son solo de ejemplo.
 
+**Remitente de los correos (opcional).** Los avisos salen de la cuenta que publicó la app. Para que salgan desde un alias, por ejemplo `viaticos@…`: el administrador de Workspace agrega ese alias a la cuenta, en Gmail se da de alta en Configuración → Cuentas → "Enviar como", y en Apps Script se agrega la propiedad de script `CORREO_REMITENTE` con el alias (Configuración del proyecto → Propiedades de la secuencia de comandos). Si el alias no está dado de alta en Gmail, los avisos siguen saliendo de la cuenta.
+
 Para publicar una actualización sin que cambie la URL: `npm run push` y luego Implementar → Administrar implementaciones → editar → Versión: Nueva versión.
 
 ## Qué cambia frente a la versión original

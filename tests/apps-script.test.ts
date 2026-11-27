@@ -94,4 +94,15 @@ describe("servidor compilado dentro de un Apps Script simulado", () => {
     expect(leer.data.error.message).toMatch(/Sesión/); expect(escribir.data.error.message).toMatch(/Sesión/)
     expect(g.api("no es una lista" as any)[0].error).toBeTruthy()
   })
+
+  it("con CORREO_REMITENTE los avisos salen desde el alias; si no es un alias de la cuenta, desde la cuenta", () => {
+    const g = crearGas(codigo)
+    g.ctx.setup()
+    const yo = g.libro.hojas.usuarios.celdas[1][0]
+    const avisar = () => g.api([{ fn: "avisar", args: { userIds: [yo], title: "Prueba", body: "Hola" } }])
+    g.estado.props.CORREO_REMITENTE = "Viaticos@empresa.com"; avisar()
+    g.estado.props.CORREO_REMITENTE = "otro@empresa.com"; avisar()
+    expect(g.estado.correos.map(c => c.from)).toEqual(["viaticos@empresa.com", undefined])
+    expect(g.estado.correos[0]).toMatchObject({ to: "admin@empresa.com", name: "Viáticos Zapata", subject: "Viáticos Zapata · Prueba" })
+  })
 })
