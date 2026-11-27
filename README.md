@@ -1,0 +1,117 @@
+# Viáticos — versión Google Apps Script
+
+Sistema de gestión de viáticos y gastos corporativos (anticipos, reembolsos, comprobación con CFDI, autorización por gerente y administración, liberación de pagos por tesorería y pólizas para contabilidad) que corre **completo dentro de Google Workspace**:
+
+| Pieza | Dónde vive |
+| --- | --- |
+| Aplicación web | Google Apps Script (una sola implementación, una URL) |
+| Base de datos | Un libro de Google Sheets, una hoja por tabla |
+| Comprobantes (XML, PDF, fotos) | Una carpeta de Google Drive |
+| Inicio de sesión | La cuenta de Google de la organización; no hay contraseñas |
+| Avisos | Correo de Gmail, además de las notificaciones dentro de la app |
+
+Es una adaptación de la app original (Next.js + Supabase + Cloudflare). Las pantallas, el flujo de autorización, los roles y las reglas de negocio son los mismos; lo que cambió es la infraestructura de abajo.
+
+## Instalación
+
+Conviene hacerla con una cuenta de la organización que vaya a ser la "dueña" del sistema (por ejemplo una cuenta de servicio como `viaticos@…`): esa cuenta será propietaria del libro y de la carpeta, y los correos de aviso saldrán a su nombre.
+
+1. **Compilar** (necesita Node 20 o superior):
+
+   ```bash
+   npm install
+   ```
+
+   ```bash
+   npm run build
+   ```
+
+   Esto deja en `dist/` los tres archivos que se suben: `index.html`, `Code.js` y `appsscript.json`. El repositorio ya trae una copia compilada, así que este paso solo hace falta si cambias el código.
+
+2. **Crear el proyecto de Apps Script** en [script.google.com](https://script.google.com) → Nuevo proyecto, y copiar su ID (Configuración del proyecto → ID de la secuencia de comandos).
+
+3. **Subir los archivos con clasp** (la herramienta oficial de Google):
+
+   ```bash
+   npm install -g @google/clasp
+   ```
+
+   ```bash
+   clasp login
+   ```
+
+   Copia `.clasp.json.example` como `.clasp.json`, pega el ID del proyecto y sube:
+
+   ```bash
+   clasp push
+   ```
+
+   Sin clasp también se puede: en el editor de Apps Script pega `dist/Code.js` en `Código.gs`, crea un archivo HTML llamado `index` con el contenido de `dist/index.html`, y en Configuración activa "Mostrar el archivo de manifiesto" para pegar `dist/appsscript.json`.
+
+4. **Preparar la base**: en el editor elige la función `setup` y pulsa Ejecutar. Google pedirá autorizar el acceso a Sheets, Drive, Gmail y conexiones externas (el SAT). `setup` crea el libro "Viáticos — Base de datos" y la carpeta "Viáticos — Comprobantes", carga un catálogo inicial y da de alta como administrador a quien lo ejecuta. Los enlaces a ambos aparecen en el registro de ejecución. Se puede volver a correr sin perder datos.
+
+5. **Publicar**: Implementar → Nueva implementación → Aplicación web, con *Ejecutar como: Yo* y *Quién tiene acceso: Cualquier usuario de la organización*. La URL que entrega es la dirección de la app.
+
+6. **Dar de alta a las personas**: entra a la URL, ve a Administración → Usuarios y registra a cada quien con su correo de Google, rol, centro y gerente. Quien no esté dado de alta ve una pantalla de "sin acceso". Después ajusta Centros, Divisiones, Catálogo de gastos y Límites: los que carga `setup` son solo de ejemplo.
+
+Para publicar una actualización sin que cambie la URL: `npm run push` y luego Implementar → Administrar implementaciones → editar → Versión: Nueva versión.
+
+## Qué cambia frente a la versión original
+
+- **No es instalable como app ni manda notificaciones push.** Apps Script muestra la app dentro de un marco de Google y no admite service workers. Los avisos llegan por correo (cada persona puede desactivarlos en Mi perfil) y a la sección Notificaciones.
+- **Es más lenta.** Cada consulta al servidor tarda del orden de uno a tres segundos. La app agrupa en un solo viaje todas las consultas que una pantalla hace al mismo tiempo, pero no se sentirá tan inmediata como la original.
+- **Sin tiempo real.** Las notificaciones se consultan al abrir la pantalla, no aparecen solas.
+- **La dirección es la de Google** (`script.google.com/…/exec`). Los enlaces de los correos abren directo la solicitud.
+- **Solo entran cuentas de la organización** dadas de alta en Usuarios. No hay contraseñas, ni "olvidé mi contraseña", ni cierre de sesión propio.
+- **Cuotas de Google.** Seis minutos por ejecución, 30 ejecuciones simultáneas por usuario y un tope diario de correos (1,500 destinatarios en Workspace). Sobran para el uso normal de viáticos.
+- **Volumen.** Cada consulta lee la hoja completa. Va bien con miles de solicitudes; si el libro llega a decenas de miles de filas conviene archivar años anteriores o mover la base a Cloud SQL.
+- **Archivos.** Cada comprobante se guarda en Drive, en una subcarpeta con el folio. Por defecto queda visible para quien tenga el enlace dentro de la organización, y el enlace solo lo entrega la app a quien puede ver la solicitud. Para que cada archivo sea privado y se comparta persona por persona, agrega la propiedad de script `ARCHIVOS_COMPARTIR` con valor `privado`.
+
+## Seguridad
+
+- El navegador nunca toca la hoja: todo pasa por la función `api` del servidor, que identifica a la persona por su cuenta de Google y aplica las reglas de `server/core/engine.ts`. Esas reglas equivalen a las políticas RLS de la versión Supabase: cada quien ve sus solicitudes, el gerente las de su equipo, tesorería y contabilidad todas, y solo administración escribe catálogos.
+- Dos reglas son más estrictas que en la original: quien solicita no puede ponerse a sí mismo un estado de aprobación, y el banco y la CLABE de otra persona solo los ven administración, tesorería y contabilidad.
+- **Quien tenga permiso de edición sobre el libro de Sheets puede cambiar cualquier dato sin pasar por la app.** Comparte el libro solo con quien deba administrarlo; los usuarios normales no necesitan acceso a él.
+- La bitácora queda siempre a nombre de quien hizo la acción y no se puede editar desde la app.
+- Las escrituras toman un candado para que dos personas no pisen la misma fila al mismo tiempo.
+
+## La base de datos en Sheets
+
+Una hoja por tabla: `usuarios`, `centros`, `divisiones`, `cuentas_contables`, `limites_gasto`, `ajustes`, `solicitudes`, `solicitud_items`, `comprobantes_cfdi`, `notificaciones`, `bitacora` y `archivos`. La fila 1 son los nombres de las columnas (no los cambies) y todas las celdas tienen formato de texto, para que no se pierdan ceros a la izquierda ni los 18 dígitos de una CLABE. Los catálogos se pueden cargar pegando filas directamente en la hoja. El esquema está en `server/core/schema.ts`.
+
+## Desarrollo
+
+```bash
+npm run dev
+```
+
+Abre la app en modo demostración: el mismo código del servidor corre dentro del navegador con datos de ejemplo, y un selector abajo a la derecha permite cambiar de usuario para probar cada rol. Nada de esto se incluye en lo que se sube a Google.
+
+```bash
+npm test
+```
+
+Corre las pruebas del servidor: consultas, reglas de acceso por rol, el almacén sobre Sheets y el servidor ya compilado dentro de un Apps Script simulado (`tests/gas-falso.ts`).
+
+```bash
+npm run typecheck
+```
+
+### Estructura
+
+```
+server/core     lógica del servidor, independiente de Google: consultas, reglas de acceso, acciones
+server/gas      lo específico de Apps Script: Sheets, Drive, Gmail, SAT, doGet/api/setup
+server/mock     servidor en memoria para el modo demostración y las pruebas
+src/app         las pantallas, agrupadas por rol (las mismas de la versión original)
+src/lib         reglas de negocio (CFDI, pólizas, límites, permisos) y el canal con el servidor
+src/routes.tsx  tabla de rutas y roles que pueden entrar a cada área
+src/shims       sustitutos de next/link y next/navigation
+dist            lo que se sube a Apps Script (generado por npm run build)
+```
+
+Las pantallas se escribieron contra el cliente de Supabase. `src/lib/supabase/client.ts` conserva esa misma interfaz (`from().select().eq()…`) y manda cada consulta al servidor, que la resuelve sobre las hojas; por eso las pantallas y su lógica quedaron prácticamente iguales.
+
+### Marca
+
+El nombre de la empresa y del producto están en `src/lib/brand.ts`; el logotipo es `src/assets/logo.png`. El título de la pestaña y el nombre del remitente de los correos están en `NOMBRE_APP`, en `server/gas/main.ts`.

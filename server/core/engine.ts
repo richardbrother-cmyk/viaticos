@@ -1,0 +1,399 @@
+// Motor de consultas: recibe del navegador la misma forma de consulta que la app
+// original le hacía a Supabase (`from("x").select(...).eq(...)`) y la resuelve sobre
+// las hojas. Las reglas de acceso de `Reglas` equivalen a las políticas RLS de la
+// versión Supabase (supabase/policies.sql): aquí es donde vive la seguridad, porque
+// el navegador nunca toca la hoja directamente.
+
+import type { Platform, Store } from "./platform"
+import { SCHEMA, RELS, TABLAS_PUBLICAS, type Row } from "./schema"
+
+export interface Filtro { col: string; op: string; val: any; neg?: boolean }
+export interface Consulta {
+  table: string
+  op: "select" | "insert" | "update" | "upsert" | "delete"
+  select?: string
+  values?: Row | Row[]
+  filters?: Filtro[]
+  order?: { col: string; asc: boolean }[]
+  limit?: number
+  single?: "single" | "maybe"
+  /** true si después de escribir se pidió `.select()` */
+  returning?: boolean
+  onConflict?: string
+}
+export interface Resultado { data: any; error: { message: string; code?: string } | null }
+
+class ErrorApp extends Error { constructor(m: string, public code?: string) { super(m) } }
+const RLS = (t: string) => new ErrorApp(`No tienes permiso para esta operación en "${t}"`, "42501")
+
+// ── Contexto: quién llama y ayudas para las reglas ───────────────────────────
+export class Ctx {
+  yo: Row | null = null
+  private cache: Record<string, Map<string, Row>> = {}
+
+  constructor(public p: Platform) {
+    const correo = (p.email() || "").trim().toLowerCase()
+    if (correo) {
+      this.yo = p.store.rows("usuarios").find(u =>
+        String(u.correo || "").trim().toLowerCase() === correo && u.activo !== false) || null
+    }
+  }
+  get store(): Store { return this.p.store }
+  get uid(): string { return this.yo?.id || "" }
+  get rol(): string { return this.yo?.rol || "" }
+  get esAdmin() { return this.rol === "admin" || this.rol === "demo" }
+  get esStaff() { return ["admin", "demo", "tesoreria", "contador"].includes(this.rol) }
+
+  /** Índice por llave primaria, recalculado cuando la tabla cambia. */
+  porId(tabla: string): Map<string, Row> {
+    if (!this.cache[tabla]) {
+      const pk = SCHEMA[tabla].pk, m = new Map<string, Row>()
+      this.store.rows(tabla).forEach(r => m.set(String(r[pk]), r))
+      this.cache[tabla] = m
+    }
+    return this.cache[tabla]
+  }
+  invalidar(tabla: string) { delete this.cache[tabla] }
+
+  /** ¿Soy el gerente de este usuario? */
+  esMiEquipo(usuarioId: any): boolean {
+    const u = this.porId("usuarios").get(String(usuarioId))
+    return !!u && !!this.uid && u.gerente_id === this.uid
+  }
+  esMia(solicitudId: any): boolean {
+    const s = this.porId("solicitudes").get(String(solicitudId))
+    return !!s && s.usuario_id === this.uid
+  }
+  puedoVerSolicitud(solicitudId: any): boolean {
+    const s = this.porId("solicitudes").get(String(solicitudId))
+    return !!s && (s.usuario_id === this.uid || this.esStaff || this.esMiEquipo(s.usuario_id))
+  }
+}
+
+// ── Reglas de acceso por tabla ───────────────────────────────────────────────
+const CATALOGOS = ["centros", "divisiones", "limites_gasto", "cuentas_contables", "ajustes"]
+const ESTADOS_DE_APROBACION = ["autorizado", "validado", "liberado"]
+
+const Reglas = {
+  ver(c: Ctx, t: string, r: Row): boolean {
+    if (CATALOGOS.includes(t) || t === "usuarios") return true
+    if (t === "solicitudes") return r.usuario_id === c.uid || c.esStaff || c.esMiEquipo(r.usuario_id)
+    if (t === "solicitud_items" || t === "comprobantes_cfdi") return c.puedoVerSolicitud(r.solicitud_id)
+    if (t === "notificaciones") return r.usuario_id === c.uid
+    if (t === "bitacora") return r.solicitud_id ? c.puedoVerSolicitud(r.solicitud_id) : c.esStaff
+    return false
+  },
+  insertar(c: Ctx, t: string, r: Row): boolean {
+    if (CATALOGOS.includes(t)) return c.esAdmin
+    if (t === "solicitudes") return r.usuario_id === c.uid && r.status === "solicitado"
+    if (t === "solicitud_items") return c.esMia(r.solicitud_id)
+    if (t === "comprobantes_cfdi") return c.esMia(r.solicitud_id) || c.esAdmin
+    if (t === "notificaciones") return true
+    if (t === "bitacora") return !r.solicitud_id || c.puedoVerSolicitud(r.solicitud_id)
+    return false // usuarios: solo por la acción de administración
+  },
+  /** `antes` es la fila actual; `despues`, cómo quedaría. */
+  actualizar(c: Ctx, t: string, antes: Row, despues: Row): boolean | "omitir" {
+    if (CATALOGOS.includes(t)) return c.esAdmin || "omitir"
+    if (t === "usuarios") {
+      if (!c.esAdmin) return "omitir"
+      if (despues.id !== antes.id) return false
+      // demo no puede convertir a nadie en admin ni tocar a los admin
+      return c.rol === "admin" || (despues.rol !== "admin" && antes.rol !== "admin")
+    }
+    if (t === "solicitudes") {
+      const privilegiado = ["admin", "demo", "tesoreria"].includes(c.rol) || c.esMiEquipo(antes.usuario_id)
+      if (!privilegiado && antes.usuario_id !== c.uid) return "omitir"
+      if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false
+      // El solicitante no puede aprobarse a sí mismo: los estados de aprobación
+      // solo los ponen gerente, administración o tesorería.
+      if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false
+      return true
+    }
+    if (t === "comprobantes_cfdi") return ["admin", "demo", "contador"].includes(c.rol) || c.esMia(antes.solicitud_id) || "omitir"
+    if (t === "notificaciones") return antes.usuario_id === c.uid ? despues.usuario_id === c.uid : "omitir"
+    return "omitir" // bitácora y partidas no se editan
+  },
+  borrar(c: Ctx, t: string, r: Row): boolean {
+    if (CATALOGOS.includes(t)) return c.rol === "admin" // demo no borra
+    if (t === "solicitudes") return c.rol === "admin"
+    if (t === "solicitud_items") return c.esMia(r.solicitud_id) || c.esAdmin
+    if (t === "comprobantes_cfdi") return c.esMia(r.solicitud_id) || c.rol === "admin"
+    if (t === "notificaciones") return r.usuario_id === c.uid
+    return false
+  },
+}
+
+/** Banco y CLABE solo los ven el propio usuario y las áreas que pagan o contabilizan. */
+function ocultarSensibles(c: Ctx, t: string, r: Row): Row {
+  if (t !== "usuarios" || r.id === c.uid || c.esStaff) return r
+  return { ...r, clabe: null, banco: null }
+}
+
+// ── Select: columnas y tablas anidadas ───────────────────────────────────────
+interface Sel { cols: string[] | "*"; embeds: Embed[] }
+interface Embed { nombre: string; tabla: string; fk?: string; inner: boolean; sel: Sel }
+
+function partir(s: string): string[] {
+  const out: string[] = []; let nivel = 0, cur = ""
+  for (const ch of s) {
+    if (ch === "(") nivel++
+    if (ch === ")") nivel--
+    if (ch === "," && nivel === 0) { out.push(cur); cur = "" } else cur += ch
+  }
+  if (cur.trim()) out.push(cur)
+  return out.map(x => x.trim()).filter(Boolean)
+}
+
+export function parseSelect(s: string | undefined): Sel {
+  const sel: Sel = { cols: [], embeds: [] }
+  for (const parte of partir(s && s.trim() ? s : "*")) {
+    const m = parte.match(/^(?:(\w+)\s*:\s*)?(\w+)((?:!\w+)*)\s*\(([\s\S]*)\)$/)
+    if (m) {
+      const hints = m[3].split("!").filter(Boolean)
+      sel.embeds.push({
+        nombre: m[1] || m[2], tabla: m[2], inner: hints.includes("inner"),
+        fk: hints.find(h => h !== "inner" && h !== "left"), sel: parseSelect(m[4]),
+      })
+    } else if (parte === "*") sel.cols = "*"
+    else if (sel.cols !== "*") (sel.cols as string[]).push(parte.includes(":") ? parte.split(":")[1].trim() : parte)
+  }
+  return sel
+}
+
+// ── Filtros ──────────────────────────────────────────────────────────────────
+function listaPg(v: any): any[] {
+  if (Array.isArray(v)) return v
+  return String(v).trim().replace(/^\(|\)$/g, "").split(",").map(x => x.trim().replace(/^"|"$/g, ""))
+}
+function comparar(a: any, b: any): number {
+  const na = typeof a === "number" ? a : Number(a), nb = typeof b === "number" ? b : Number(b)
+  if (a !== "" && b !== "" && typeof a !== "boolean" && typeof b !== "boolean" && Number.isFinite(na) && Number.isFinite(nb)) return na - nb
+  const sa = String(a), sb = String(b)
+  return sa < sb ? -1 : sa > sb ? 1 : 0
+}
+function igual(a: any, b: any): boolean {
+  if (typeof a === "boolean" || typeof b === "boolean") return String(a) === String(b)
+  if (typeof a === "number" || typeof b === "number") return comparar(a, b) === 0
+  return String(a) === String(b)
+}
+function comoRegex(patron: string, i: boolean): RegExp {
+  const esc = String(patron).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, "[\\s\\S]*").replace(/_/g, "[\\s\\S]")
+  return new RegExp("^" + esc + "$", i ? "i" : "")
+}
+function cumple(r: Row, f: Filtro): boolean {
+  const v = r[f.col]
+  if (f.op === "is") { const r1 = f.val === null || f.val === "null" ? v === null || v === undefined : igual(v, f.val); return f.neg ? !r1 : r1 }
+  if (v === null || v === undefined) return false // como en SQL: comparar con NULL nunca es verdadero
+  let ok: boolean
+  switch (f.op) {
+    case "eq": ok = igual(v, f.val); break
+    case "neq": ok = !igual(v, f.val); break
+    case "gt": ok = comparar(v, f.val) > 0; break
+    case "gte": ok = comparar(v, f.val) >= 0; break
+    case "lt": ok = comparar(v, f.val) < 0; break
+    case "lte": ok = comparar(v, f.val) <= 0; break
+    case "like": ok = comoRegex(f.val, false).test(String(v)); break
+    case "ilike": ok = comoRegex(f.val, true).test(String(v)); break
+    case "in": ok = listaPg(f.val).some(x => igual(v, x)); break
+    default: throw new ErrorApp(`Operador no soportado: ${f.op}`)
+  }
+  return f.neg ? !ok : ok
+}
+
+// ── Lectura con anidados ─────────────────────────────────────────────────────
+function validarTabla(t: string) {
+  if (!TABLAS_PUBLICAS.includes(t)) throw new ErrorApp(`La tabla "${t}" no existe`, "42P01")
+}
+
+function proyectar(c: Ctx, tabla: string, filas: Row[], sel: Sel, filtros: Filtro[]): Row[] {
+  // Filtros sobre un anidado llegan como "anidado.columna"
+  const propios = filtros.filter(f => !f.col.includes("."))
+  const base = filas.filter(r => propios.every(f => cumple(r, f)))
+
+  const anidados = sel.embeds.map(e => {
+    validarTabla(e.tabla)
+    const rels = RELS[tabla]?.[e.tabla]
+    if (!rels) throw new ErrorApp(`No hay relación entre "${tabla}" y "${e.tabla}"`)
+    const rel = (e.fk && rels.find(r => r.fk === e.fk)) || rels[0]
+    const fs = filtros.filter(f => f.col.startsWith(e.nombre + ".") || f.col.startsWith(e.tabla + "."))
+      .map(f => ({ ...f, col: f.col.slice(f.col.indexOf(".") + 1) }))
+    const visibles = c.store.rows(e.tabla).filter(r => Reglas.ver(c, e.tabla, r))
+    const hijos = proyectarConOrigen(c, e.tabla, visibles, e.sel, fs)
+    const indice = new Map<string, Row[]>()
+    const clave = rel.kind === "many" ? rel.fk : SCHEMA[e.tabla].pk
+    hijos.forEach(h => {
+      const k = String(h.origen[clave])
+      if (!indice.has(k)) indice.set(k, [])
+      indice.get(k)!.push(h.salida)
+    })
+    return { e, rel, indice }
+  })
+
+  const pk = SCHEMA[tabla].pk
+  const salida: Row[] = []
+  for (const r0 of base) {
+    const r = ocultarSensibles(c, tabla, r0)
+    let o: Row = {}
+    if (sel.cols === "*") o = { ...r }
+    else for (const col of sel.cols) o[col] = r[col] === undefined ? null : r[col]
+    let descartar = false
+    for (const { e, rel, indice } of anidados) {
+      if (rel.kind === "many") {
+        const lista = indice.get(String(r[pk])) || []
+        if (e.inner && !lista.length) { descartar = true; break }
+        o[e.nombre] = lista
+      } else {
+        const uno = r[rel.fk] == null ? null : (indice.get(String(r[rel.fk])) || [])[0] || null
+        if (e.inner && !uno) { descartar = true; break }
+        o[e.nombre] = uno
+      }
+    }
+    if (!descartar) salida.push(o)
+  }
+  return salida
+}
+
+/** Igual que proyectar, pero conserva la fila original para poder indexar los anidados. */
+function proyectarConOrigen(c: Ctx, tabla: string, filas: Row[], sel: Sel, filtros: Filtro[]) {
+  const propios = filtros.filter(f => !f.col.includes("."))
+  return filas.filter(r => propios.every(f => cumple(r, f))).map(origen => {
+    const salida = proyectar(c, tabla, [origen], sel, filtros.filter(f => f.col.includes(".")))[0]
+    return { origen, salida }
+  }).filter(x => x.salida)
+}
+
+function ordenar(filas: Row[], orden: { col: string; asc: boolean }[] | undefined): Row[] {
+  if (!orden?.length) return filas
+  return filas.slice().sort((a, b) => {
+    for (const o of orden) {
+      const va = a[o.col], vb = b[o.col]
+      const na = va === null || va === undefined, nb = vb === null || vb === undefined
+      if (na && nb) continue
+      if (na) return o.asc ? 1 : -1 // como Postgres: nulos al final en asc, al inicio en desc
+      if (nb) return o.asc ? -1 : 1
+      const d = comparar(va, vb)
+      if (d) return o.asc ? d : -d
+    }
+    return 0
+  })
+}
+
+// ── Escritura ────────────────────────────────────────────────────────────────
+function conDefaults(c: Ctx, tabla: string, v: Row): Row {
+  const def = SCHEMA[tabla].defaults || {}
+  const r: Row = { ...v }
+  for (const k of Object.keys(def)) {
+    if (r[k] !== undefined && r[k] !== null && r[k] !== "") continue
+    const d = def[k]
+    r[k] = d === "uuid" ? c.p.uuid() : d === "now" ? c.p.now().toISOString() : d
+  }
+  for (const k of Object.keys(r)) if (r[k] === undefined) r[k] = null
+  return r
+}
+
+function insertar(c: Ctx, tabla: string, valores: Row[]): Row[] {
+  const pk = SCHEMA[tabla].pk
+  const nuevas = valores.map(v => {
+    const r = conDefaults(c, tabla, v)
+    if (tabla === "bitacora") r.usuario_id = c.uid // la bitácora siempre queda a nombre de quien actúa
+    if (r[pk] === null || r[pk] === undefined || r[pk] === "") throw new ErrorApp(`Falta "${pk}" en ${tabla}`, "23502")
+    if (!Reglas.insertar(c, tabla, r)) throw RLS(tabla)
+    return r
+  })
+  const existentes = c.porId(tabla), vistos = new Set<string>()
+  for (const r of nuevas) {
+    const k = String(r[pk])
+    if (existentes.has(k) || vistos.has(k)) throw new ErrorApp(`duplicate key: ya existe un registro con ${pk} = ${k}`, "23505")
+    vistos.add(k)
+  }
+  c.store.insert(tabla, nuevas)
+  c.invalidar(tabla)
+  return nuevas
+}
+
+function actualizar(c: Ctx, tabla: string, cambios: Row, filtros: Filtro[]): Row[] {
+  const filas = c.store.rows(tabla)
+  const aplicar: { idx: number; fila: Row }[] = []
+  filas.forEach((r, idx) => {
+    if (!Reglas.ver(c, tabla, r) || !filtros.every(f => cumple(r, f))) return
+    const despues = { ...r, ...cambios }
+    const permiso = Reglas.actualizar(c, tabla, r, despues)
+    if (permiso === "omitir") return
+    if (!permiso) throw RLS(tabla)
+    aplicar.push({ idx, fila: despues })
+  })
+  if (aplicar.length) { c.store.update(tabla, aplicar); c.invalidar(tabla) }
+  return aplicar.map(a => a.fila)
+}
+
+function borrar(c: Ctx, tabla: string, filtros: Filtro[]): Row[] {
+  const filas = c.store.rows(tabla)
+  const idxs: number[] = [], borradas: Row[] = []
+  filas.forEach((r, idx) => {
+    if (Reglas.ver(c, tabla, r) && filtros.every(f => cumple(r, f)) && Reglas.borrar(c, tabla, r)) { idxs.push(idx); borradas.push(r) }
+  })
+  if (!idxs.length) return []
+  c.store.remove(tabla, idxs)
+  c.invalidar(tabla)
+  if (tabla === "solicitudes") {
+    // Lo que cuelga de la solicitud se va con ella
+    const ids = new Set(borradas.map(r => r.id))
+    for (const hija of ["solicitud_items", "comprobantes_cfdi"]) {
+      const hs = c.store.rows(hija).map((r, i) => (ids.has(r.solicitud_id) ? i : -1)).filter(i => i >= 0)
+      if (hs.length) { c.store.remove(hija, hs); c.invalidar(hija) }
+    }
+  }
+  return borradas
+}
+
+// ── Punto de entrada ─────────────────────────────────────────────────────────
+export function ejecutar(c: Ctx, q: Consulta): Resultado {
+  try {
+    if (!c.yo) throw new ErrorApp("Sesión no válida", "401")
+    validarTabla(q.table)
+    const filtros = q.filters || []
+    filtros.forEach(f => { if (!/^[\w.]+$/.test(f.col)) throw new ErrorApp("Filtro inválido") })
+    const sel = parseSelect(q.select)
+    let filas: Row[]
+
+    if (q.op === "select") {
+      filas = c.store.rows(q.table).filter(r => Reglas.ver(c, q.table, r))
+    } else {
+      if (q.op === "delete" || q.op === "update") {
+        if (!filtros.length) throw new ErrorApp("Falta el filtro: no se permite modificar toda la tabla")
+      }
+      if (q.op === "insert") filas = insertar(c, q.table, ([] as Row[]).concat(q.values || []))
+      else if (q.op === "update") filas = actualizar(c, q.table, (q.values || {}) as Row, filtros)
+      else if (q.op === "delete") filas = borrar(c, q.table, filtros)
+      else if (q.op === "upsert") {
+        const col = q.onConflict || SCHEMA[q.table].pk
+        filas = []
+        for (const v of ([] as Row[]).concat(q.values || [])) {
+          const existe = c.store.rows(q.table).some(r => igual(r[col], v[col]))
+          const r = existe
+            ? actualizar(c, q.table, v, [{ col, op: "eq", val: v[col] }])
+            : insertar(c, q.table, [v])
+          if (existe && !r.length) throw RLS(q.table)
+          filas.push(...r)
+        }
+      } else throw new ErrorApp("Operación no soportada")
+      if (!q.returning) return { data: null, error: null }
+    }
+
+    // En lecturas los filtros aplican aquí; en escrituras ya se aplicaron arriba.
+    let data = proyectar(c, q.table, ordenarAntes(filas, q), sel, q.op === "select" ? filtros : [])
+    if (q.limit != null) data = data.slice(0, q.limit)
+    if (q.single) {
+      if (data.length === 1) return { data: data[0], error: null }
+      if (q.single === "maybe" && data.length === 0) return { data: null, error: null }
+      return { data: null, error: { message: data.length ? "Se esperaba un solo registro y hay varios" : "No se encontró el registro", code: "PGRST116" } }
+    }
+    return { data, error: null }
+  } catch (e: any) {
+    if (!(e instanceof ErrorApp)) c.p.log("Error en consulta", q.table, q.op, e && e.stack || e)
+    return { data: null, error: { message: e?.message || String(e), code: e?.code } }
+  }
+}
+
+function ordenarAntes(filas: Row[], q: Consulta) { return ordenar(filas, q.order) }

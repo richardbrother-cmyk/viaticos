@@ -1,0 +1,1109 @@
+// Generado por `npm run build` a partir de server/. No editar aquí: los cambios se pierden.
+
+"use strict";
+var App = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // server/gas/main.ts
+  var main_exports = {};
+  __export(main_exports, {
+    api: () => api,
+    doGet: () => doGet,
+    setup: () => setup
+  });
+
+  // server/core/schema.ts
+  var SCHEMA = {
+    usuarios: {
+      pk: "id",
+      cols: {
+        id: "s",
+        nombre: "s",
+        iniciales: "s",
+        correo: "s",
+        rol: "s",
+        centro_id: "s",
+        gerente_id: "s",
+        division: "s",
+        clabe: "s",
+        banco: "s",
+        activo: "b",
+        notif_correo: "b",
+        suplente_id: "s",
+        suplente_desde: "s",
+        suplente_hasta: "s",
+        created_at: "s"
+      },
+      defaults: { id: "uuid", activo: true, notif_correo: true, created_at: "now" }
+    },
+    centros: {
+      pk: "id",
+      cols: { id: "s", nombre: "s", depto: "s", division: "s", activo: "b" },
+      defaults: { activo: true }
+    },
+    divisiones: {
+      pk: "codigo",
+      cols: { codigo: "s", nombre: "s", descripcion: "s", activo: "b" },
+      defaults: { activo: true }
+    },
+    cuentas_contables: {
+      pk: "cuenta",
+      cols: { cuenta: "s", nombre: "s", grupo: "s", activo: "b" },
+      defaults: { activo: true }
+    },
+    limites_gasto: {
+      pk: "id",
+      cols: { id: "s", nombre: "s", cuenta: "s", limite_monto: "n", limite_diario: "n", aplica_rol: "s", activo: "b", created_at: "s" },
+      defaults: { id: "uuid", activo: true, created_at: "now" }
+    },
+    ajustes: {
+      pk: "clave",
+      cols: { clave: "s", valor: "s", descripcion: "s", updated_at: "s" },
+      defaults: { updated_at: "now" }
+    },
+    solicitudes: {
+      pk: "id",
+      cols: {
+        id: "s",
+        tipo: "s",
+        concepto: "s",
+        usuario_id: "s",
+        monto: "n",
+        status: "s",
+        saldo_pendiente: "n",
+        anticipo_ref: "s",
+        motivo_rechazo: "s",
+        notas: "s",
+        comprobantes: "n",
+        centro_id: "s",
+        division: "s",
+        fecha: "s",
+        created_at: "s"
+      },
+      defaults: { saldo_pendiente: 0, comprobantes: 0, fecha: "now", created_at: "now" }
+    },
+    solicitud_items: {
+      pk: "id",
+      cols: { id: "s", solicitud_id: "s", cuenta: "s", descripcion: "s", monto: "n", orden: "n" },
+      defaults: { id: "uuid" }
+    },
+    comprobantes_cfdi: {
+      pk: "id",
+      cols: {
+        id: "s",
+        solicitud_id: "s",
+        uuid: "s",
+        emisor: "s",
+        concepto: "s",
+        subtotal: "n",
+        iva: "n",
+        total: "n",
+        cuenta: "s",
+        nombre_cuenta: "s",
+        confianza: "n",
+        archivo_url: "s",
+        archivo_pdf_url: "s",
+        archivo_xml_url: "s",
+        rfc_emisor: "s",
+        rfc_receptor: "s",
+        sat_estado: "s",
+        sat_validado_at: "s",
+        observaciones: "s",
+        fecha_emision: "s",
+        created_at: "s"
+      },
+      defaults: { id: "uuid", created_at: "now" }
+    },
+    notificaciones: {
+      pk: "id",
+      cols: {
+        id: "s",
+        usuario_id: "s",
+        titulo: "s",
+        cuerpo: "s",
+        mensaje: "s",
+        tipo: "s",
+        leida: "b",
+        solicitud_id: "s",
+        ref_id: "s",
+        created_at: "s"
+      },
+      defaults: { id: "uuid", leida: false, created_at: "now" }
+    },
+    bitacora: {
+      pk: "id",
+      cols: { id: "s", solicitud_id: "s", accion: "s", usuario_id: "s", detalle: "s", ts: "s" },
+      defaults: { id: "uuid", ts: "now" }
+    },
+    // Registro de archivos subidos a Drive. Solo lo usa el servidor; la app no lo consulta.
+    archivos: {
+      pk: "id",
+      cols: { id: "s", ruta: "s", nombre: "s", usuario_id: "s", created_at: "s" },
+      defaults: { created_at: "now" }
+    }
+  };
+  var TABLAS_PUBLICAS = Object.keys(SCHEMA).filter((t) => t !== "archivos");
+  var RELS = {
+    solicitudes: {
+      comprobantes_cfdi: [{ kind: "many", fk: "solicitud_id" }],
+      solicitud_items: [{ kind: "many", fk: "solicitud_id" }],
+      bitacora: [{ kind: "many", fk: "solicitud_id" }],
+      usuarios: [{ kind: "one", fk: "usuario_id" }],
+      centros: [{ kind: "one", fk: "centro_id" }]
+    },
+    comprobantes_cfdi: { solicitudes: [{ kind: "one", fk: "solicitud_id" }] },
+    solicitud_items: { solicitudes: [{ kind: "one", fk: "solicitud_id" }] },
+    usuarios: {
+      centros: [{ kind: "one", fk: "centro_id" }],
+      usuarios: [{ kind: "one", fk: "gerente_id" }, { kind: "one", fk: "suplente_id" }],
+      solicitudes: [{ kind: "many", fk: "usuario_id" }]
+    },
+    bitacora: {
+      usuarios: [{ kind: "one", fk: "usuario_id" }],
+      solicitudes: [{ kind: "one", fk: "solicitud_id" }]
+    },
+    notificaciones: {
+      usuarios: [{ kind: "one", fk: "usuario_id" }],
+      solicitudes: [{ kind: "one", fk: "solicitud_id" }]
+    }
+  };
+  function leerCelda(tabla, col, v) {
+    if (v === "" || v === null || v === void 0) return null;
+    if (v instanceof Date) v = v.toISOString();
+    const t = SCHEMA[tabla]?.cols[col];
+    if (t === "n") {
+      const n = typeof v === "number" ? v : parseFloat(String(v).replace(/,/g, ""));
+      return Number.isFinite(n) ? n : null;
+    }
+    if (t === "b") return v === true || /^(true|verdadero|sí|si|1)$/i.test(String(v).trim());
+    let s = String(v);
+    if (s.startsWith("'=")) s = s.slice(1);
+    if (!t && (s === "true" || s === "false")) return s === "true";
+    return s;
+  }
+  function escribirCelda(v) {
+    if (v === null || v === void 0) return "";
+    if (typeof v === "boolean") return v ? "true" : "false";
+    if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
+    if (v instanceof Date) return v.toISOString();
+    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    return s.startsWith("=") ? "'" + s : s;
+  }
+
+  // server/core/engine.ts
+  var ErrorApp = class extends Error {
+    constructor(m, code) {
+      super(m);
+      this.code = code;
+    }
+  };
+  var RLS = (t) => new ErrorApp(`No tienes permiso para esta operaci\xF3n en "${t}"`, "42501");
+  var Ctx = class {
+    constructor(p) {
+      this.p = p;
+      this.yo = null;
+      this.cache = {};
+      const correo = (p.email() || "").trim().toLowerCase();
+      if (correo) {
+        this.yo = p.store.rows("usuarios").find((u) => String(u.correo || "").trim().toLowerCase() === correo && u.activo !== false) || null;
+      }
+    }
+    get store() {
+      return this.p.store;
+    }
+    get uid() {
+      return this.yo?.id || "";
+    }
+    get rol() {
+      return this.yo?.rol || "";
+    }
+    get esAdmin() {
+      return this.rol === "admin" || this.rol === "demo";
+    }
+    get esStaff() {
+      return ["admin", "demo", "tesoreria", "contador"].includes(this.rol);
+    }
+    /** Índice por llave primaria, recalculado cuando la tabla cambia. */
+    porId(tabla) {
+      if (!this.cache[tabla]) {
+        const pk = SCHEMA[tabla].pk, m = /* @__PURE__ */ new Map();
+        this.store.rows(tabla).forEach((r) => m.set(String(r[pk]), r));
+        this.cache[tabla] = m;
+      }
+      return this.cache[tabla];
+    }
+    invalidar(tabla) {
+      delete this.cache[tabla];
+    }
+    /** ¿Soy el gerente de este usuario? */
+    esMiEquipo(usuarioId) {
+      const u = this.porId("usuarios").get(String(usuarioId));
+      return !!u && !!this.uid && u.gerente_id === this.uid;
+    }
+    esMia(solicitudId) {
+      const s = this.porId("solicitudes").get(String(solicitudId));
+      return !!s && s.usuario_id === this.uid;
+    }
+    puedoVerSolicitud(solicitudId) {
+      const s = this.porId("solicitudes").get(String(solicitudId));
+      return !!s && (s.usuario_id === this.uid || this.esStaff || this.esMiEquipo(s.usuario_id));
+    }
+  };
+  var CATALOGOS = ["centros", "divisiones", "limites_gasto", "cuentas_contables", "ajustes"];
+  var ESTADOS_DE_APROBACION = ["autorizado", "validado", "liberado"];
+  var Reglas = {
+    ver(c, t, r) {
+      if (CATALOGOS.includes(t) || t === "usuarios") return true;
+      if (t === "solicitudes") return r.usuario_id === c.uid || c.esStaff || c.esMiEquipo(r.usuario_id);
+      if (t === "solicitud_items" || t === "comprobantes_cfdi") return c.puedoVerSolicitud(r.solicitud_id);
+      if (t === "notificaciones") return r.usuario_id === c.uid;
+      if (t === "bitacora") return r.solicitud_id ? c.puedoVerSolicitud(r.solicitud_id) : c.esStaff;
+      return false;
+    },
+    insertar(c, t, r) {
+      if (CATALOGOS.includes(t)) return c.esAdmin;
+      if (t === "solicitudes") return r.usuario_id === c.uid && r.status === "solicitado";
+      if (t === "solicitud_items") return c.esMia(r.solicitud_id);
+      if (t === "comprobantes_cfdi") return c.esMia(r.solicitud_id) || c.esAdmin;
+      if (t === "notificaciones") return true;
+      if (t === "bitacora") return !r.solicitud_id || c.puedoVerSolicitud(r.solicitud_id);
+      return false;
+    },
+    /** `antes` es la fila actual; `despues`, cómo quedaría. */
+    actualizar(c, t, antes, despues) {
+      if (CATALOGOS.includes(t)) return c.esAdmin || "omitir";
+      if (t === "usuarios") {
+        if (!c.esAdmin) return "omitir";
+        if (despues.id !== antes.id) return false;
+        return c.rol === "admin" || despues.rol !== "admin" && antes.rol !== "admin";
+      }
+      if (t === "solicitudes") {
+        const privilegiado = ["admin", "demo", "tesoreria"].includes(c.rol) || c.esMiEquipo(antes.usuario_id);
+        if (!privilegiado && antes.usuario_id !== c.uid) return "omitir";
+        if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false;
+        if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false;
+        return true;
+      }
+      if (t === "comprobantes_cfdi") return ["admin", "demo", "contador"].includes(c.rol) || c.esMia(antes.solicitud_id) || "omitir";
+      if (t === "notificaciones") return antes.usuario_id === c.uid ? despues.usuario_id === c.uid : "omitir";
+      return "omitir";
+    },
+    borrar(c, t, r) {
+      if (CATALOGOS.includes(t)) return c.rol === "admin";
+      if (t === "solicitudes") return c.rol === "admin";
+      if (t === "solicitud_items") return c.esMia(r.solicitud_id) || c.esAdmin;
+      if (t === "comprobantes_cfdi") return c.esMia(r.solicitud_id) || c.rol === "admin";
+      if (t === "notificaciones") return r.usuario_id === c.uid;
+      return false;
+    }
+  };
+  function ocultarSensibles(c, t, r) {
+    if (t !== "usuarios" || r.id === c.uid || c.esStaff) return r;
+    return { ...r, clabe: null, banco: null };
+  }
+  function partir(s) {
+    const out = [];
+    let nivel = 0, cur = "";
+    for (const ch of s) {
+      if (ch === "(") nivel++;
+      if (ch === ")") nivel--;
+      if (ch === "," && nivel === 0) {
+        out.push(cur);
+        cur = "";
+      } else cur += ch;
+    }
+    if (cur.trim()) out.push(cur);
+    return out.map((x) => x.trim()).filter(Boolean);
+  }
+  function parseSelect(s) {
+    const sel = { cols: [], embeds: [] };
+    for (const parte of partir(s && s.trim() ? s : "*")) {
+      const m = parte.match(/^(?:(\w+)\s*:\s*)?(\w+)((?:!\w+)*)\s*\(([\s\S]*)\)$/);
+      if (m) {
+        const hints = m[3].split("!").filter(Boolean);
+        sel.embeds.push({
+          nombre: m[1] || m[2],
+          tabla: m[2],
+          inner: hints.includes("inner"),
+          fk: hints.find((h) => h !== "inner" && h !== "left"),
+          sel: parseSelect(m[4])
+        });
+      } else if (parte === "*") sel.cols = "*";
+      else if (sel.cols !== "*") sel.cols.push(parte.includes(":") ? parte.split(":")[1].trim() : parte);
+    }
+    return sel;
+  }
+  function listaPg(v) {
+    if (Array.isArray(v)) return v;
+    return String(v).trim().replace(/^\(|\)$/g, "").split(",").map((x) => x.trim().replace(/^"|"$/g, ""));
+  }
+  function comparar(a, b) {
+    const na = typeof a === "number" ? a : Number(a), nb = typeof b === "number" ? b : Number(b);
+    if (a !== "" && b !== "" && typeof a !== "boolean" && typeof b !== "boolean" && Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+    const sa = String(a), sb = String(b);
+    return sa < sb ? -1 : sa > sb ? 1 : 0;
+  }
+  function igual(a, b) {
+    if (typeof a === "boolean" || typeof b === "boolean") return String(a) === String(b);
+    if (typeof a === "number" || typeof b === "number") return comparar(a, b) === 0;
+    return String(a) === String(b);
+  }
+  function comoRegex(patron, i) {
+    const esc2 = String(patron).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, "[\\s\\S]*").replace(/_/g, "[\\s\\S]");
+    return new RegExp("^" + esc2 + "$", i ? "i" : "");
+  }
+  function cumple(r, f) {
+    const v = r[f.col];
+    if (f.op === "is") {
+      const r1 = f.val === null || f.val === "null" ? v === null || v === void 0 : igual(v, f.val);
+      return f.neg ? !r1 : r1;
+    }
+    if (v === null || v === void 0) return false;
+    let ok;
+    switch (f.op) {
+      case "eq":
+        ok = igual(v, f.val);
+        break;
+      case "neq":
+        ok = !igual(v, f.val);
+        break;
+      case "gt":
+        ok = comparar(v, f.val) > 0;
+        break;
+      case "gte":
+        ok = comparar(v, f.val) >= 0;
+        break;
+      case "lt":
+        ok = comparar(v, f.val) < 0;
+        break;
+      case "lte":
+        ok = comparar(v, f.val) <= 0;
+        break;
+      case "like":
+        ok = comoRegex(f.val, false).test(String(v));
+        break;
+      case "ilike":
+        ok = comoRegex(f.val, true).test(String(v));
+        break;
+      case "in":
+        ok = listaPg(f.val).some((x) => igual(v, x));
+        break;
+      default:
+        throw new ErrorApp(`Operador no soportado: ${f.op}`);
+    }
+    return f.neg ? !ok : ok;
+  }
+  function validarTabla(t) {
+    if (!TABLAS_PUBLICAS.includes(t)) throw new ErrorApp(`La tabla "${t}" no existe`, "42P01");
+  }
+  function proyectar(c, tabla, filas, sel, filtros) {
+    const propios = filtros.filter((f) => !f.col.includes("."));
+    const base = filas.filter((r) => propios.every((f) => cumple(r, f)));
+    const anidados = sel.embeds.map((e) => {
+      validarTabla(e.tabla);
+      const rels = RELS[tabla]?.[e.tabla];
+      if (!rels) throw new ErrorApp(`No hay relaci\xF3n entre "${tabla}" y "${e.tabla}"`);
+      const rel = e.fk && rels.find((r) => r.fk === e.fk) || rels[0];
+      const fs = filtros.filter((f) => f.col.startsWith(e.nombre + ".") || f.col.startsWith(e.tabla + ".")).map((f) => ({ ...f, col: f.col.slice(f.col.indexOf(".") + 1) }));
+      const visibles = c.store.rows(e.tabla).filter((r) => Reglas.ver(c, e.tabla, r));
+      const hijos = proyectarConOrigen(c, e.tabla, visibles, e.sel, fs);
+      const indice = /* @__PURE__ */ new Map();
+      const clave = rel.kind === "many" ? rel.fk : SCHEMA[e.tabla].pk;
+      hijos.forEach((h) => {
+        const k = String(h.origen[clave]);
+        if (!indice.has(k)) indice.set(k, []);
+        indice.get(k).push(h.salida);
+      });
+      return { e, rel, indice };
+    });
+    const pk = SCHEMA[tabla].pk;
+    const salida = [];
+    for (const r0 of base) {
+      const r = ocultarSensibles(c, tabla, r0);
+      let o = {};
+      if (sel.cols === "*") o = { ...r };
+      else for (const col of sel.cols) o[col] = r[col] === void 0 ? null : r[col];
+      let descartar = false;
+      for (const { e, rel, indice } of anidados) {
+        if (rel.kind === "many") {
+          const lista = indice.get(String(r[pk])) || [];
+          if (e.inner && !lista.length) {
+            descartar = true;
+            break;
+          }
+          o[e.nombre] = lista;
+        } else {
+          const uno = r[rel.fk] == null ? null : (indice.get(String(r[rel.fk])) || [])[0] || null;
+          if (e.inner && !uno) {
+            descartar = true;
+            break;
+          }
+          o[e.nombre] = uno;
+        }
+      }
+      if (!descartar) salida.push(o);
+    }
+    return salida;
+  }
+  function proyectarConOrigen(c, tabla, filas, sel, filtros) {
+    const propios = filtros.filter((f) => !f.col.includes("."));
+    return filas.filter((r) => propios.every((f) => cumple(r, f))).map((origen) => {
+      const salida = proyectar(c, tabla, [origen], sel, filtros.filter((f) => f.col.includes(".")))[0];
+      return { origen, salida };
+    }).filter((x) => x.salida);
+  }
+  function ordenar(filas, orden) {
+    if (!orden?.length) return filas;
+    return filas.slice().sort((a, b) => {
+      for (const o of orden) {
+        const va = a[o.col], vb = b[o.col];
+        const na = va === null || va === void 0, nb = vb === null || vb === void 0;
+        if (na && nb) continue;
+        if (na) return o.asc ? 1 : -1;
+        if (nb) return o.asc ? -1 : 1;
+        const d = comparar(va, vb);
+        if (d) return o.asc ? d : -d;
+      }
+      return 0;
+    });
+  }
+  function conDefaults(c, tabla, v) {
+    const def = SCHEMA[tabla].defaults || {};
+    const r = { ...v };
+    for (const k of Object.keys(def)) {
+      if (r[k] !== void 0 && r[k] !== null && r[k] !== "") continue;
+      const d = def[k];
+      r[k] = d === "uuid" ? c.p.uuid() : d === "now" ? c.p.now().toISOString() : d;
+    }
+    for (const k of Object.keys(r)) if (r[k] === void 0) r[k] = null;
+    return r;
+  }
+  function insertar(c, tabla, valores) {
+    const pk = SCHEMA[tabla].pk;
+    const nuevas = valores.map((v) => {
+      const r = conDefaults(c, tabla, v);
+      if (tabla === "bitacora") r.usuario_id = c.uid;
+      if (r[pk] === null || r[pk] === void 0 || r[pk] === "") throw new ErrorApp(`Falta "${pk}" en ${tabla}`, "23502");
+      if (!Reglas.insertar(c, tabla, r)) throw RLS(tabla);
+      return r;
+    });
+    const existentes = c.porId(tabla), vistos = /* @__PURE__ */ new Set();
+    for (const r of nuevas) {
+      const k = String(r[pk]);
+      if (existentes.has(k) || vistos.has(k)) throw new ErrorApp(`duplicate key: ya existe un registro con ${pk} = ${k}`, "23505");
+      vistos.add(k);
+    }
+    c.store.insert(tabla, nuevas);
+    c.invalidar(tabla);
+    return nuevas;
+  }
+  function actualizar(c, tabla, cambios, filtros) {
+    const filas = c.store.rows(tabla);
+    const aplicar = [];
+    filas.forEach((r, idx) => {
+      if (!Reglas.ver(c, tabla, r) || !filtros.every((f) => cumple(r, f))) return;
+      const despues = { ...r, ...cambios };
+      const permiso = Reglas.actualizar(c, tabla, r, despues);
+      if (permiso === "omitir") return;
+      if (!permiso) throw RLS(tabla);
+      aplicar.push({ idx, fila: despues });
+    });
+    if (aplicar.length) {
+      c.store.update(tabla, aplicar);
+      c.invalidar(tabla);
+    }
+    return aplicar.map((a) => a.fila);
+  }
+  function borrar(c, tabla, filtros) {
+    const filas = c.store.rows(tabla);
+    const idxs = [], borradas = [];
+    filas.forEach((r, idx) => {
+      if (Reglas.ver(c, tabla, r) && filtros.every((f) => cumple(r, f)) && Reglas.borrar(c, tabla, r)) {
+        idxs.push(idx);
+        borradas.push(r);
+      }
+    });
+    if (!idxs.length) return [];
+    c.store.remove(tabla, idxs);
+    c.invalidar(tabla);
+    if (tabla === "solicitudes") {
+      const ids = new Set(borradas.map((r) => r.id));
+      for (const hija of ["solicitud_items", "comprobantes_cfdi"]) {
+        const hs = c.store.rows(hija).map((r, i) => ids.has(r.solicitud_id) ? i : -1).filter((i) => i >= 0);
+        if (hs.length) {
+          c.store.remove(hija, hs);
+          c.invalidar(hija);
+        }
+      }
+    }
+    return borradas;
+  }
+  function ejecutar(c, q) {
+    try {
+      if (!c.yo) throw new ErrorApp("Sesi\xF3n no v\xE1lida", "401");
+      validarTabla(q.table);
+      const filtros = q.filters || [];
+      filtros.forEach((f) => {
+        if (!/^[\w.]+$/.test(f.col)) throw new ErrorApp("Filtro inv\xE1lido");
+      });
+      const sel = parseSelect(q.select);
+      let filas;
+      if (q.op === "select") {
+        filas = c.store.rows(q.table).filter((r) => Reglas.ver(c, q.table, r));
+      } else {
+        if (q.op === "delete" || q.op === "update") {
+          if (!filtros.length) throw new ErrorApp("Falta el filtro: no se permite modificar toda la tabla");
+        }
+        if (q.op === "insert") filas = insertar(c, q.table, [].concat(q.values || []));
+        else if (q.op === "update") filas = actualizar(c, q.table, q.values || {}, filtros);
+        else if (q.op === "delete") filas = borrar(c, q.table, filtros);
+        else if (q.op === "upsert") {
+          const col = q.onConflict || SCHEMA[q.table].pk;
+          filas = [];
+          for (const v of [].concat(q.values || [])) {
+            const existe = c.store.rows(q.table).some((r2) => igual(r2[col], v[col]));
+            const r = existe ? actualizar(c, q.table, v, [{ col, op: "eq", val: v[col] }]) : insertar(c, q.table, [v]);
+            if (existe && !r.length) throw RLS(q.table);
+            filas.push(...r);
+          }
+        } else throw new ErrorApp("Operaci\xF3n no soportada");
+        if (!q.returning) return { data: null, error: null };
+      }
+      let data = proyectar(c, q.table, ordenarAntes(filas, q), sel, q.op === "select" ? filtros : []);
+      if (q.limit != null) data = data.slice(0, q.limit);
+      if (q.single) {
+        if (data.length === 1) return { data: data[0], error: null };
+        if (q.single === "maybe" && data.length === 0) return { data: null, error: null };
+        return { data: null, error: { message: data.length ? "Se esperaba un solo registro y hay varios" : "No se encontr\xF3 el registro", code: "PGRST116" } };
+      }
+      return { data, error: null };
+    } catch (e) {
+      if (!(e instanceof ErrorApp)) c.p.log("Error en consulta", q.table, q.op, e && e.stack || e);
+      return { data: null, error: { message: e?.message || String(e), code: e?.code } };
+    }
+  }
+  function ordenarAntes(filas, q) {
+    return ordenar(filas, q.order);
+  }
+
+  // server/core/actions.ts
+  var ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"];
+  var EXT_PERMITIDAS = /\.(xml|pdf|png|jpe?g|webp|heic|heif|gif)$/i;
+  var MAX_BASE64 = 14 * 1024 * 1024;
+  var ErrorAccion = class extends Error {
+  };
+  var exigir = (c) => {
+    if (!c.yo) throw new ErrorAccion("Sesi\xF3n no v\xE1lida");
+  };
+  function iniciales(nombre) {
+    return (nombre || "").split(/\s+/).filter(Boolean).map((w) => w[0]).join("").toUpperCase().slice(0, 3);
+  }
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+  }
+  function boot(c) {
+    const email = c.p.email();
+    if (!c.yo) {
+      return {
+        email,
+        usuario: null,
+        motivo: !email ? "sin_correo" : c.store.rows("usuarios").length === 0 ? "sin_configurar" : "sin_alta"
+      };
+    }
+    const centro = c.yo.centro_id ? c.porId("centros").get(String(c.yo.centro_id)) || null : null;
+    return { email, usuario: { ...c.yo, centro }, appUrl: c.p.appUrl() };
+  }
+  function adminUsuarios(c, a) {
+    exigir(c);
+    if (!c.esAdmin) throw new ErrorAccion("No autorizado (no eres admin)");
+    const body = a.body || {};
+    const usuarios = c.store.rows("usuarios");
+    if (a.accion === "createUser") {
+      const nombre = String(body.nombre ?? body.name ?? "").trim();
+      const correo = String(body.correo ?? body.email ?? "").trim().toLowerCase();
+      const rol = String(body.rol ?? body.role ?? "");
+      if (!nombre || !correo || !rol) throw new ErrorAccion("Faltan campos requeridos: nombre, correo y rol");
+      if (!ROLES.includes(rol)) throw new ErrorAccion("Rol inv\xE1lido");
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new ErrorAccion("El correo no es v\xE1lido");
+      if (c.rol === "demo" && rol !== "usuario") throw new ErrorAccion("Modo demo: solo puedes crear usuarios con rol usuario");
+      if (usuarios.some((u) => String(u.correo || "").toLowerCase() === correo)) throw new ErrorAccion("Ya existe un usuario con ese correo");
+      const id = c.p.uuid();
+      c.store.insert("usuarios", [{
+        id,
+        nombre,
+        iniciales: iniciales(nombre),
+        correo,
+        rol,
+        centro_id: body.centro_id ?? body.centro ?? null,
+        gerente_id: body.gerente_id ?? body.gerente ?? null,
+        division: body.division ?? null,
+        clabe: null,
+        banco: null,
+        activo: true,
+        notif_correo: true,
+        suplente_id: null,
+        suplente_desde: null,
+        suplente_hasta: null,
+        created_at: c.p.now().toISOString()
+      }]);
+      c.invalidar("usuarios");
+      return { success: true, userId: id };
+    }
+    if (a.accion === "deleteUser") {
+      if (c.rol !== "admin") throw new ErrorAccion("Modo demo: acci\xF3n no permitida");
+      const idx = usuarios.findIndex((u) => u.id === body.userId);
+      if (idx < 0) throw new ErrorAccion("Usuario no encontrado");
+      if (usuarios[idx].id === c.uid) throw new ErrorAccion("No puedes eliminar tu propia cuenta");
+      if (c.store.rows("solicitudes").some((s) => s.usuario_id === body.userId))
+        throw new ErrorAccion("El usuario tiene solicitudes registradas: desact\xEDvalo en lugar de eliminarlo");
+      c.store.remove("usuarios", [idx]);
+      c.invalidar("usuarios");
+      return { success: true };
+    }
+    if (a.accion === "resetPassword")
+      throw new ErrorAccion("Aqu\xED no hay contrase\xF1as: cada persona entra con su cuenta de Google de la organizaci\xF3n");
+    throw new ErrorAccion(`Acci\xF3n desconocida: ${a.accion}`);
+  }
+  function preferenciaCorreo(c, a) {
+    exigir(c);
+    const idx = c.store.rows("usuarios").findIndex((u) => u.id === c.uid);
+    c.store.update("usuarios", [{ idx, fila: { ...c.yo, notif_correo: !!a.activo } }]);
+    c.invalidar("usuarios");
+    return { ok: true, activo: !!a.activo };
+  }
+  function subir(c, a) {
+    exigir(c);
+    const nombre = String(a.nombre || "archivo").replace(/[\\/:*?"<>|]/g, "_").slice(0, 120);
+    if (!EXT_PERMITIDAS.test(nombre)) throw new ErrorAccion("Tipo de archivo no permitido (usa XML, PDF o imagen)");
+    if (!a.base64 || a.base64.length > MAX_BASE64) throw new ErrorAccion("El archivo est\xE1 vac\xEDo o pesa m\xE1s de 10 MB");
+    const ruta = String(a.ruta || "tmp").replace(/[^\w./-]/g, "_").slice(0, 200);
+    const ref = c.p.saveFile({ ruta, nombre, mime: a.mime || "application/octet-stream", base64: a.base64 });
+    c.store.insert("archivos", [{ id: ref, ruta, nombre, usuario_id: c.uid, created_at: c.p.now().toISOString() }]);
+    return { path: ref };
+  }
+  function puedeAbrir(c, ref) {
+    const referenciado = c.store.rows("comprobantes_cfdi").some((cf) => (cf.archivo_url === ref || cf.archivo_pdf_url === ref || cf.archivo_xml_url === ref) && c.puedoVerSolicitud(cf.solicitud_id));
+    if (/^https:\/\//i.test(ref)) return referenciado;
+    const registro = c.store.rows("archivos").find((f) => f.id === ref);
+    if (!registro) return false;
+    return registro.usuario_id === c.uid || c.esStaff || referenciado;
+  }
+  function urlsDeArchivos(c, a) {
+    exigir(c);
+    const out = {};
+    for (const ref of (a.refs || []).slice(0, 200)) {
+      if (typeof ref !== "string" || !ref) continue;
+      out[ref] = puedeAbrir(c, ref) ? c.p.fileUrl(ref, c.yo.correo) : null;
+    }
+    return { urls: out };
+  }
+  function borrarArchivos(c, a) {
+    exigir(c);
+    const registro = c.store.rows("archivos");
+    const idxs = [];
+    for (const ref of a.refs || []) {
+      const idx = registro.findIndex((f) => f.id === ref);
+      if (idx < 0 || !(registro[idx].usuario_id === c.uid || c.rol === "admin")) continue;
+      c.p.removeFile(ref);
+      idxs.push(idx);
+    }
+    if (idxs.length) c.store.remove("archivos", idxs);
+    return { ok: true, borrados: idxs.length };
+  }
+  function avisar(c, a) {
+    exigir(c);
+    const ids = Array.from(new Set(a.userIds || [])).slice(0, 25);
+    const titulo = String(a.title || "").slice(0, 150);
+    const cuerpo = String(a.body || "").slice(0, 1e3);
+    if (!ids.length || !titulo) return { ok: true, enviados: 0 };
+    const ruta = /^\/[\w\-./?=&%]*$/.test(a.path || "") ? a.path : "/dashboard";
+    const enlace = `${c.p.appUrl()}?p=${encodeURIComponent(ruta)}`;
+    const destinatarios = ids.map((id) => c.porId("usuarios").get(String(id))).filter((u) => !!u && u.activo !== false && u.notif_correo !== false && !!u.correo);
+    let enviados = 0;
+    const motivos = [];
+    for (const u of destinatarios) {
+      if (c.p.mailQuota() <= 0) {
+        motivos.push("Se agot\xF3 la cuota diaria de correo de Google");
+        break;
+      }
+      try {
+        c.p.sendMail({
+          to: u.correo,
+          subject: `Vi\xE1ticos \xB7 ${titulo}`,
+          text: `${titulo}
+
+${cuerpo}
+
+Abrir en la app: ${enlace}
+
+Enviado por ${c.yo.nombre}.`,
+          html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1d1d1f">
+<h2 style="font-size:18px;margin:0 0 12px">${esc(titulo)}</h2>
+<p style="font-size:14px;line-height:1.5;margin:0 0 20px">${esc(cuerpo)}</p>
+<p style="margin:0 0 24px"><a href="${esc(enlace)}" style="background:#0b8f78;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:bold">Abrir en la app</a></p>
+<p style="font-size:12px;color:#6e6e73;margin:0">Aviso autom\xE1tico del sistema de vi\xE1ticos, generado por una acci\xF3n de ${esc(c.yo.nombre)}. Puedes desactivar estos correos en Mi perfil.</p>
+</div>`
+        });
+        enviados++;
+      } catch (e) {
+        motivos.push(e?.message || String(e));
+      }
+    }
+    return { ok: true, enviados, omitidos: ids.length - destinatarios.length, motivos };
+  }
+  var RFC_RE = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/;
+  var UUID_RE = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
+  var TOTAL_RE = /^\d{1,12}(\.\d{1,6})?$/;
+  function esCfdiValido(x) {
+    return typeof x?.uuid === "string" && UUID_RE.test(x.uuid.toUpperCase().trim()) && typeof x.rfcEmisor === "string" && RFC_RE.test(x.rfcEmisor.toUpperCase().trim()) && typeof x.rfcReceptor === "string" && RFC_RE.test(x.rfcReceptor.toUpperCase().trim()) && TOTAL_RE.test(String(x.total).replace(/,/g, ""));
+  }
+  function validarSat(c, a) {
+    exigir(c);
+    const cfdis = (Array.isArray(a.cfdis) ? a.cfdis : []).slice(0, 60);
+    const validos = cfdis.map(esCfdiValido);
+    const reqs = cfdis.filter((_, i) => validos[i]).map((x) => {
+      let tt = String(x.total).replace(/,/g, "");
+      if (!tt.includes(".")) tt += ".00";
+      else if (tt.split(".")[1].length === 1) tt += "0";
+      const exp = `?re=${x.rfcEmisor.toUpperCase().trim()}&amp;rr=${x.rfcReceptor.toUpperCase().trim()}&amp;tt=${tt}&amp;id=${x.uuid.toUpperCase().trim()}`;
+      return {
+        url: "https://consultaqr.facturaelectronica.sat.gob.mx/ConsultaCFDIService.svc",
+        method: "post",
+        contentType: "text/xml;charset=utf-8",
+        headers: { SOAPAction: "http://tempuri.org/IConsultaCFDIService/Consulta" },
+        body: `<?xml version="1.0" encoding="utf-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:tem="http://tempuri.org/"><soapenv:Header/><soapenv:Body><tem:Consulta><tem:expresionImpresa>${exp}</tem:expresionImpresa></tem:Consulta></soapenv:Body></soapenv:Envelope>`
+      };
+    });
+    let respuestas = [];
+    let fallo = null;
+    try {
+      respuestas = reqs.length ? c.p.fetchAll(reqs) : [];
+    } catch (e) {
+      fallo = e?.message || String(e);
+    }
+    let k = 0;
+    const resultados = cfdis.map((x, i) => {
+      if (!validos[i]) return { uuid: x?.uuid, ok: false, metodo: "local", estado: "Error", vigente: false, satError: "Datos del CFDI inv\xE1lidos" };
+      const res = respuestas[k++];
+      if (fallo || !res) return { uuid: x.uuid, ok: false, metodo: "local", estado: "Error", vigente: false, satError: fallo || "Sin respuesta" };
+      if (res.status < 200 || res.status >= 300) return { uuid: x.uuid, ok: false, metodo: "local", estado: "Error", vigente: false, satError: `HTTP ${res.status}` };
+      const xml = res.text;
+      const pick = (...tags) => {
+        for (const t of tags) {
+          const m = xml.match(new RegExp(`<(?:[^:>]+:)?${t}>([^<]+)<\\/(?:[^:>]+:)?${t}>`));
+          if (m) return m[1].trim();
+        }
+        return null;
+      };
+      let estado = pick("Estado");
+      if (!estado) estado = xml.includes("Vigente") ? "Vigente" : xml.includes("Cancelado") ? "Cancelado" : "No Encontrado";
+      return { uuid: x.uuid, ok: true, metodo: "sat-soap", estado, vigente: estado === "Vigente", codigoEstatus: pick("CodigoEstatus") };
+    });
+    return { resultados, total: cfdis.length };
+  }
+  var ACCIONES = {
+    boot,
+    adminUsuarios,
+    preferenciaCorreo,
+    subir,
+    urlsDeArchivos,
+    borrarArchivos,
+    avisar,
+    validarSat
+  };
+  function soloLectura(reqs) {
+    return reqs.every((r) => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat" || r.fn === "q" && r.args?.op === "select");
+  }
+  function despachar(p, reqs) {
+    let c;
+    try {
+      c = new Ctx(p);
+    } catch (e) {
+      p.log("No se pudo iniciar el contexto", e && e.stack || e);
+      return reqs.map(() => ({ error: "No se pudo leer la base de datos: " + (e?.message || e) }));
+    }
+    return reqs.map((r) => {
+      try {
+        if (r.fn === "q") return { data: ejecutar(c, r.args) };
+        const f = ACCIONES[r.fn];
+        if (!f) return { error: `Funci\xF3n desconocida: ${r.fn}` };
+        return { data: f(c, r.args || {}) };
+      } catch (e) {
+        if (!(e instanceof ErrorAccion)) p.log("Error en", r.fn, e && e.stack || e);
+        return { error: e?.message || String(e) };
+      }
+    });
+  }
+
+  // server/core/seed.ts
+  var SEMILLA = {
+    ajustes: [
+      { clave: "dias_max_factura", valor: "30", descripcion: "Antig\xFCedad m\xE1xima (en d\xEDas) de una factura para aceptarla en una comprobaci\xF3n" }
+    ],
+    divisiones: [
+      { codigo: "4105", nombre: "Divisi\xF3n 4105", descripcion: null, activo: true },
+      { codigo: "4106", nombre: "Divisi\xF3n 4106", descripcion: null, activo: true }
+    ],
+    cuentas_contables: [
+      { cuenta: "6121000001", nombre: "Alimentos y consumos en viaje", grupo: "Vi\xE1ticos", activo: true },
+      { cuenta: "6121000002", nombre: "Hospedaje", grupo: "Vi\xE1ticos", activo: true },
+      { cuenta: "6121000003", nombre: "Boletos de avi\xF3n", grupo: "Vi\xE1ticos", activo: true },
+      { cuenta: "6121000004", nombre: "Taxis y transporte terrestre", grupo: "Vi\xE1ticos", activo: true },
+      { cuenta: "6121000005", nombre: "Gasolina y combustibles", grupo: "Vi\xE1ticos", activo: true },
+      { cuenta: "6121000006", nombre: "Peajes y casetas", grupo: "Vi\xE1ticos", activo: true },
+      { cuenta: "6121000007", nombre: "Estacionamiento", grupo: "Vi\xE1ticos", activo: true },
+      { cuenta: "6121200001", nombre: "Gastos no deducibles", grupo: "No deducibles", activo: true }
+    ]
+  };
+
+  // server/gas/sheets.ts
+  var SheetsStore = class {
+    constructor(libro) {
+      this.libro = libro;
+      this.tablas = {};
+    }
+    /** Crea la hoja si falta y le agrega las columnas del esquema que no tenga. */
+    preparar(tabla) {
+      let hoja = this.libro.getSheetByName(tabla);
+      const esperadas = Object.keys(SCHEMA[tabla]?.cols || {});
+      if (!hoja) {
+        hoja = this.libro.insertSheet(tabla);
+        if (hoja.getMaxColumns() > esperadas.length + 2) hoja.deleteColumns(esperadas.length + 3, hoja.getMaxColumns() - esperadas.length - 2);
+        hoja.getRange(1, 1, hoja.getMaxRows(), hoja.getMaxColumns()).setNumberFormat("@");
+        hoja.getRange(1, 1, 1, esperadas.length).setValues([esperadas]).setFontWeight("bold");
+        hoja.setFrozenRows(1);
+      }
+      return hoja;
+    }
+    cargar(tabla) {
+      if (this.tablas[tabla]) return this.tablas[tabla];
+      const hoja = this.preparar(tabla);
+      const valores = hoja.getDataRange().getValues();
+      let cols = (valores[0] || []).map((h) => String(h).trim());
+      while (cols.length && !cols[cols.length - 1]) cols.pop();
+      const t = { hoja, cols, filas: [], nums: [] };
+      this.tablas[tabla] = t;
+      this.asegurarColumnas(t, Object.keys(SCHEMA[tabla]?.cols || {}));
+      for (let i = 1; i < valores.length; i++) {
+        const v = valores[i];
+        if (v.every((x) => x === "" || x === null)) continue;
+        const fila = {};
+        t.cols.forEach((col, j) => {
+          if (col) fila[col] = leerCelda(tabla, col, v[j]);
+        });
+        t.filas.push(fila);
+        t.nums.push(i + 1);
+      }
+      return t;
+    }
+    asegurarColumnas(t, nombres) {
+      const faltan = nombres.filter((n) => n && !t.cols.includes(n));
+      if (!faltan.length) return;
+      const desde = t.cols.length + 1;
+      if (desde + faltan.length - 1 > t.hoja.getMaxColumns()) t.hoja.insertColumnsAfter(t.hoja.getMaxColumns(), desde + faltan.length - 1 - t.hoja.getMaxColumns());
+      t.hoja.getRange(1, desde, t.hoja.getMaxRows(), faltan.length).setNumberFormat("@");
+      t.hoja.getRange(1, desde, 1, faltan.length).setValues([faltan]).setFontWeight("bold");
+      t.cols.push(...faltan);
+    }
+    aCeldas(t, fila) {
+      return t.cols.map((col) => col ? escribirCelda(fila[col]) : "");
+    }
+    rows(tabla) {
+      return this.cargar(tabla).filas;
+    }
+    insert(tabla, filas) {
+      if (!filas.length) return;
+      const t = this.cargar(tabla);
+      this.asegurarColumnas(t, Array.from(new Set(filas.flatMap((f) => Object.keys(f)))));
+      const desde = Math.max(t.hoja.getLastRow(), 1) + 1;
+      const hasta = desde + filas.length - 1;
+      if (hasta > t.hoja.getMaxRows()) t.hoja.insertRowsAfter(t.hoja.getMaxRows(), hasta - t.hoja.getMaxRows());
+      t.hoja.getRange(desde, 1, filas.length, t.cols.length).setNumberFormat("@").setValues(filas.map((f) => this.aCeldas(t, f)));
+      filas.forEach((f, i) => {
+        t.filas.push(this.normalizar(tabla, t, f));
+        t.nums.push(desde + i);
+      });
+    }
+    update(tabla, cambios) {
+      if (!cambios.length) return;
+      const t = this.cargar(tabla);
+      this.asegurarColumnas(t, Array.from(new Set(cambios.flatMap((c) => Object.keys(c.fila)))));
+      for (const c of cambios) {
+        t.hoja.getRange(t.nums[c.idx], 1, 1, t.cols.length).setNumberFormat("@").setValues([this.aCeldas(t, c.fila)]);
+        t.filas[c.idx] = this.normalizar(tabla, t, c.fila);
+      }
+    }
+    remove(tabla, idxs) {
+      const t = this.cargar(tabla);
+      const orden = Array.from(new Set(idxs)).sort((a, b) => b - a);
+      for (const idx of orden) {
+        const num = t.nums[idx];
+        t.hoja.deleteRow(num);
+        t.filas.splice(idx, 1);
+        t.nums.splice(idx, 1);
+        for (let i = 0; i < t.nums.length; i++) if (t.nums[i] > num) t.nums[i]--;
+      }
+    }
+    /** Deja la fila en memoria igual que si se hubiera leído de la hoja. */
+    normalizar(tabla, t, fila) {
+      const r = {};
+      t.cols.forEach((col) => {
+        if (col) r[col] = leerCelda(tabla, col, escribirCelda(fila[col]));
+      });
+      return r;
+    }
+  };
+
+  // server/gas/main.ts
+  var NOMBRE_APP = "Vi\xE1ticos";
+  var props = () => PropertiesService.getScriptProperties();
+  function abrirLibro() {
+    const id = props().getProperty("SPREADSHEET_ID");
+    if (id) return SpreadsheetApp.openById(id);
+    const activo = SpreadsheetApp.getActiveSpreadsheet();
+    if (activo) return activo;
+    throw new Error("La instalaci\xF3n no est\xE1 preparada: ejecuta la funci\xF3n setup desde el editor de Apps Script.");
+  }
+  function carpeta() {
+    const id = props().getProperty("FOLDER_ID");
+    if (!id) throw new Error("Falta la carpeta de comprobantes: ejecuta la funci\xF3n setup.");
+    return DriveApp.getFolderById(id);
+  }
+  function plataforma() {
+    let store = null;
+    return {
+      get store() {
+        return store || (store = new SheetsStore(abrirLibro()));
+      },
+      email: () => Session.getActiveUser().getEmail() || "",
+      uuid: () => Utilities.getUuid(),
+      now: () => /* @__PURE__ */ new Date(),
+      appUrl: () => props().getProperty("APP_URL") || ScriptApp.getService().getUrl() || "",
+      sendMail: (m) => MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.text, htmlBody: m.html, name: NOMBRE_APP }),
+      mailQuota: () => MailApp.getRemainingDailyQuota(),
+      fetchAll: (reqs) => UrlFetchApp.fetchAll(reqs.map((r) => ({
+        url: r.url,
+        method: r.method,
+        contentType: r.contentType,
+        headers: r.headers,
+        payload: r.body,
+        muteHttpExceptions: true
+      }))).map((r) => ({ status: r.getResponseCode(), text: r.getContentText() })),
+      saveFile: (f) => {
+        const raiz = carpeta();
+        const sub = f.ruta.split("/")[0] || "tmp";
+        const it = raiz.getFoldersByName(sub);
+        const destino = it.hasNext() ? it.next() : raiz.createFolder(sub);
+        const archivo = destino.createFile(Utilities.newBlob(Utilities.base64Decode(f.base64), f.mime, f.nombre));
+        if (props().getProperty("ARCHIVOS_COMPARTIR") !== "privado") {
+          try {
+            archivo.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
+          } catch (e) {
+          }
+        }
+        return "drive:" + archivo.getId();
+      },
+      fileUrl: (ref, email) => {
+        if (/^https:\/\//i.test(ref)) return ref;
+        if (!ref.startsWith("drive:")) return null;
+        const id = ref.slice(6);
+        try {
+          const archivo = DriveApp.getFileById(id);
+          if (archivo.getSharingAccess() === DriveApp.Access.PRIVATE && email && archivo.getOwner().getEmail() !== email) archivo.addViewer(email);
+        } catch (e) {
+          console.warn("No se pudo compartir el archivo", id, e);
+        }
+        return `https://drive.google.com/file/d/${id}/view`;
+      },
+      removeFile: (ref) => {
+        if (ref.startsWith("drive:")) try {
+          DriveApp.getFileById(ref.slice(6)).setTrashed(true);
+        } catch (e) {
+        }
+      },
+      log: (...a) => console.error(...a)
+    };
+  }
+  function doGet() {
+    return HtmlService.createHtmlOutputFromFile("index").setTitle(NOMBRE_APP).addMetaTag("viewport", "width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover");
+  }
+  function api(json) {
+    let reqs;
+    try {
+      reqs = JSON.parse(json);
+      if (!Array.isArray(reqs)) throw 0;
+    } catch (e) {
+      return JSON.stringify([{ error: "Petici\xF3n inv\xE1lida" }]);
+    }
+    const candado = soloLectura(reqs) ? null : LockService.getScriptLock();
+    try {
+      if (candado) candado.waitLock(25e3);
+    } catch (e) {
+      return JSON.stringify(reqs.map(() => ({ error: "El sistema est\xE1 ocupado; intenta de nuevo en unos segundos" })));
+    }
+    try {
+      const res = despachar(plataforma(), reqs.slice(0, 40));
+      if (candado) SpreadsheetApp.flush();
+      return JSON.stringify(res);
+    } finally {
+      if (candado) candado.releaseLock();
+    }
+  }
+  function setup() {
+    const p = props();
+    let libro;
+    if (p.getProperty("SPREADSHEET_ID")) libro = SpreadsheetApp.openById(p.getProperty("SPREADSHEET_ID"));
+    else {
+      libro = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.create(`${NOMBRE_APP} \u2014 Base de datos`);
+      p.setProperty("SPREADSHEET_ID", libro.getId());
+    }
+    if (!p.getProperty("FOLDER_ID")) p.setProperty("FOLDER_ID", DriveApp.createFolder(`${NOMBRE_APP} \u2014 Comprobantes`).getId());
+    const store = new SheetsStore(libro);
+    Object.keys(SCHEMA).forEach((t) => store.preparar(t));
+    const sobrante = libro.getSheetByName("Hoja 1") || libro.getSheetByName("Sheet1");
+    if (sobrante && sobrante.getLastRow() === 0 && libro.getSheets().length > 1) libro.deleteSheet(sobrante);
+    for (const tabla of Object.keys(SEMILLA)) {
+      if (store.rows(tabla).length === 0) store.insert(tabla, SEMILLA[tabla]);
+    }
+    const yo = Session.getEffectiveUser().getEmail();
+    if (store.rows("usuarios").length === 0 && yo) {
+      store.insert("usuarios", [{
+        id: Utilities.getUuid(),
+        nombre: yo.split("@")[0],
+        iniciales: yo.slice(0, 2).toUpperCase(),
+        correo: yo.toLowerCase(),
+        rol: "admin",
+        division: SEMILLA.divisiones[0].codigo,
+        activo: true,
+        notif_correo: true,
+        created_at: (/* @__PURE__ */ new Date()).toISOString()
+      }]);
+    }
+    SpreadsheetApp.flush();
+    console.log("Base de datos: " + libro.getUrl());
+    console.log("Carpeta de comprobantes: " + DriveApp.getFolderById(p.getProperty("FOLDER_ID")).getUrl());
+    console.log("Administrador inicial: " + yo);
+    console.log("Siguiente paso: Implementar \u2192 Nueva implementaci\xF3n \u2192 Aplicaci\xF3n web.");
+  }
+  return __toCommonJS(main_exports);
+})();
+function doGet(e) { return App.doGet(e) }
+function api(json) { return App.api(json) }
+function setup() { return App.setup() }
+

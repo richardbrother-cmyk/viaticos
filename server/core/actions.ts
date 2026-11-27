@@ -1,0 +1,257 @@
+// Acciones del servidor que no son consultas a tablas: arranque de sesión, alta y
+// baja de usuarios, archivos en Drive, avisos por correo y validación ante el SAT.
+
+import { Ctx, ejecutar, type Consulta } from "./engine"
+import type { Platform } from "./platform"
+import type { Row } from "./schema"
+
+const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"]
+const EXT_PERMITIDAS = /\.(xml|pdf|png|jpe?g|webp|heic|heif|gif)$/i
+const MAX_BASE64 = 14 * 1024 * 1024 // ~10 MB de archivo
+
+class ErrorAccion extends Error {}
+const exigir = (c: Ctx) => { if (!c.yo) throw new ErrorAccion("Sesión no válida") }
+
+function iniciales(nombre: string): string {
+  return (nombre || "").split(/\s+/).filter(Boolean).map(w => w[0]).join("").toUpperCase().slice(0, 3)
+}
+function esc(s: any): string {
+  return String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string))
+}
+
+// ── Arranque ─────────────────────────────────────────────────────────────────
+function boot(c: Ctx) {
+  const email = c.p.email()
+  if (!c.yo) {
+    return {
+      email, usuario: null,
+      motivo: !email ? "sin_correo" : c.store.rows("usuarios").length === 0 ? "sin_configurar" : "sin_alta",
+    }
+  }
+  const centro = c.yo.centro_id ? c.porId("centros").get(String(c.yo.centro_id)) || null : null
+  return { email, usuario: { ...c.yo, centro }, appUrl: c.p.appUrl() }
+}
+
+// ── Usuarios ─────────────────────────────────────────────────────────────────
+function adminUsuarios(c: Ctx, a: { accion: string; body: Row }) {
+  exigir(c)
+  if (!c.esAdmin) throw new ErrorAccion("No autorizado (no eres admin)")
+  const body = a.body || {}
+  const usuarios = c.store.rows("usuarios")
+
+  if (a.accion === "createUser") {
+    const nombre = String(body.nombre ?? body.name ?? "").trim()
+    const correo = String(body.correo ?? body.email ?? "").trim().toLowerCase()
+    const rol = String(body.rol ?? body.role ?? "")
+    if (!nombre || !correo || !rol) throw new ErrorAccion("Faltan campos requeridos: nombre, correo y rol")
+    if (!ROLES.includes(rol)) throw new ErrorAccion("Rol inválido")
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new ErrorAccion("El correo no es válido")
+    if (c.rol === "demo" && rol !== "usuario") throw new ErrorAccion("Modo demo: solo puedes crear usuarios con rol usuario")
+    if (usuarios.some(u => String(u.correo || "").toLowerCase() === correo)) throw new ErrorAccion("Ya existe un usuario con ese correo")
+    const id = c.p.uuid()
+    c.store.insert("usuarios", [{
+      id, nombre, iniciales: iniciales(nombre), correo, rol,
+      centro_id: body.centro_id ?? body.centro ?? null,
+      gerente_id: body.gerente_id ?? body.gerente ?? null,
+      division: body.division ?? null,
+      clabe: null, banco: null, activo: true, notif_correo: true,
+      suplente_id: null, suplente_desde: null, suplente_hasta: null,
+      created_at: c.p.now().toISOString(),
+    }])
+    c.invalidar("usuarios")
+    return { success: true, userId: id }
+  }
+
+  if (a.accion === "deleteUser") {
+    if (c.rol !== "admin") throw new ErrorAccion("Modo demo: acción no permitida")
+    const idx = usuarios.findIndex(u => u.id === body.userId)
+    if (idx < 0) throw new ErrorAccion("Usuario no encontrado")
+    if (usuarios[idx].id === c.uid) throw new ErrorAccion("No puedes eliminar tu propia cuenta")
+    if (c.store.rows("solicitudes").some(s => s.usuario_id === body.userId))
+      throw new ErrorAccion("El usuario tiene solicitudes registradas: desactívalo en lugar de eliminarlo")
+    c.store.remove("usuarios", [idx])
+    c.invalidar("usuarios")
+    return { success: true }
+  }
+
+  if (a.accion === "resetPassword")
+    throw new ErrorAccion("Aquí no hay contraseñas: cada persona entra con su cuenta de Google de la organización")
+  throw new ErrorAccion(`Acción desconocida: ${a.accion}`)
+}
+
+/** Cada quien decide si recibe los avisos por correo. */
+function preferenciaCorreo(c: Ctx, a: { activo: boolean }) {
+  exigir(c)
+  const idx = c.store.rows("usuarios").findIndex(u => u.id === c.uid)
+  c.store.update("usuarios", [{ idx, fila: { ...c.yo!, notif_correo: !!a.activo } }])
+  c.invalidar("usuarios")
+  return { ok: true, activo: !!a.activo }
+}
+
+// ── Archivos (Drive) ─────────────────────────────────────────────────────────
+function subir(c: Ctx, a: { ruta: string; nombre: string; mime: string; base64: string }) {
+  exigir(c)
+  const nombre = String(a.nombre || "archivo").replace(/[\\/:*?"<>|]/g, "_").slice(0, 120)
+  if (!EXT_PERMITIDAS.test(nombre)) throw new ErrorAccion("Tipo de archivo no permitido (usa XML, PDF o imagen)")
+  if (!a.base64 || a.base64.length > MAX_BASE64) throw new ErrorAccion("El archivo está vacío o pesa más de 10 MB")
+  const ruta = String(a.ruta || "tmp").replace(/[^\w./-]/g, "_").slice(0, 200)
+  const ref = c.p.saveFile({ ruta, nombre, mime: a.mime || "application/octet-stream", base64: a.base64 })
+  c.store.insert("archivos", [{ id: ref, ruta, nombre, usuario_id: c.uid, created_at: c.p.now().toISOString() }])
+  return { path: ref }
+}
+
+/**
+ * ¿Puede este usuario abrir el archivo? Tiene que ser uno que subió la app (así nadie
+ * consigue acceso a otro archivo del Drive con solo conocer su id) y además ser suyo,
+ * o de una solicitud que puede ver.
+ */
+function puedeAbrir(c: Ctx, ref: string): boolean {
+  const referenciado = c.store.rows("comprobantes_cfdi").some(cf =>
+    (cf.archivo_url === ref || cf.archivo_pdf_url === ref || cf.archivo_xml_url === ref) && c.puedoVerSolicitud(cf.solicitud_id))
+  if (/^https:\/\//i.test(ref)) return referenciado // enlaces heredados: no se concede nada, solo se devuelve
+  const registro = c.store.rows("archivos").find(f => f.id === ref)
+  if (!registro) return false
+  return registro.usuario_id === c.uid || c.esStaff || referenciado
+}
+
+function urlsDeArchivos(c: Ctx, a: { refs: string[] }) {
+  exigir(c)
+  const out: Record<string, string | null> = {}
+  for (const ref of (a.refs || []).slice(0, 200)) {
+    if (typeof ref !== "string" || !ref) continue
+    out[ref] = puedeAbrir(c, ref) ? c.p.fileUrl(ref, c.yo!.correo) : null
+  }
+  return { urls: out }
+}
+
+function borrarArchivos(c: Ctx, a: { refs: string[] }) {
+  exigir(c)
+  const registro = c.store.rows("archivos")
+  const idxs: number[] = []
+  for (const ref of a.refs || []) {
+    const idx = registro.findIndex(f => f.id === ref)
+    if (idx < 0 || !(registro[idx].usuario_id === c.uid || c.rol === "admin")) continue
+    c.p.removeFile(ref)
+    idxs.push(idx)
+  }
+  if (idxs.length) c.store.remove("archivos", idxs)
+  return { ok: true, borrados: idxs.length }
+}
+
+// ── Avisos por correo (sustituyen a las notificaciones push) ─────────────────
+function avisar(c: Ctx, a: { userIds: string[]; title: string; body: string; path?: string }) {
+  exigir(c)
+  const ids = Array.from(new Set(a.userIds || [])).slice(0, 25)
+  const titulo = String(a.title || "").slice(0, 150)
+  const cuerpo = String(a.body || "").slice(0, 1000)
+  if (!ids.length || !titulo) return { ok: true, enviados: 0 }
+  const ruta = /^\/[\w\-./?=&%]*$/.test(a.path || "") ? a.path! : "/dashboard"
+  const enlace = `${c.p.appUrl()}?p=${encodeURIComponent(ruta)}`
+  const destinatarios = ids.map(id => c.porId("usuarios").get(String(id)))
+    .filter((u): u is Row => !!u && u.activo !== false && u.notif_correo !== false && !!u.correo)
+  let enviados = 0
+  const motivos: string[] = []
+  for (const u of destinatarios) {
+    if (c.p.mailQuota() <= 0) { motivos.push("Se agotó la cuota diaria de correo de Google"); break }
+    try {
+      c.p.sendMail({
+        to: u.correo,
+        subject: `Viáticos · ${titulo}`,
+        text: `${titulo}\n\n${cuerpo}\n\nAbrir en la app: ${enlace}\n\nEnviado por ${c.yo!.nombre}.`,
+        html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1d1d1f">
+<h2 style="font-size:18px;margin:0 0 12px">${esc(titulo)}</h2>
+<p style="font-size:14px;line-height:1.5;margin:0 0 20px">${esc(cuerpo)}</p>
+<p style="margin:0 0 24px"><a href="${esc(enlace)}" style="background:#0b8f78;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:bold">Abrir en la app</a></p>
+<p style="font-size:12px;color:#6e6e73;margin:0">Aviso automático del sistema de viáticos, generado por una acción de ${esc(c.yo!.nombre)}. Puedes desactivar estos correos en Mi perfil.</p>
+</div>`,
+      })
+      enviados++
+    } catch (e: any) { motivos.push(e?.message || String(e)) }
+  }
+  return { ok: true, enviados, omitidos: ids.length - destinatarios.length, motivos }
+}
+
+// ── Validación de CFDI ante el SAT ───────────────────────────────────────────
+interface CfdiInput { uuid: string; rfcEmisor: string; rfcReceptor: string; total: number }
+const RFC_RE = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/
+const UUID_RE = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/
+const TOTAL_RE = /^\d{1,12}(\.\d{1,6})?$/
+
+/** Valida el formato antes de armar el XML SOAP; evita inyección en la consulta. */
+function esCfdiValido(x: Partial<CfdiInput>): x is CfdiInput {
+  return typeof x?.uuid === "string" && UUID_RE.test(x.uuid.toUpperCase().trim())
+    && typeof x.rfcEmisor === "string" && RFC_RE.test(x.rfcEmisor.toUpperCase().trim())
+    && typeof x.rfcReceptor === "string" && RFC_RE.test(x.rfcReceptor.toUpperCase().trim())
+    && TOTAL_RE.test(String(x.total).replace(/,/g, ""))
+}
+
+function validarSat(c: Ctx, a: { cfdis: CfdiInput[] }) {
+  exigir(c)
+  const cfdis = (Array.isArray(a.cfdis) ? a.cfdis : []).slice(0, 60)
+  const validos = cfdis.map(esCfdiValido)
+  const reqs = cfdis.filter((_, i) => validos[i]).map(x => {
+    let tt = String(x.total).replace(/,/g, "")
+    if (!tt.includes(".")) tt += ".00"
+    else if (tt.split(".")[1].length === 1) tt += "0"
+    const exp = `?re=${x.rfcEmisor.toUpperCase().trim()}&amp;rr=${x.rfcReceptor.toUpperCase().trim()}&amp;tt=${tt}&amp;id=${x.uuid.toUpperCase().trim()}`
+    return {
+      url: "https://consultaqr.facturaelectronica.sat.gob.mx/ConsultaCFDIService.svc",
+      method: "post" as const, contentType: "text/xml;charset=utf-8",
+      headers: { SOAPAction: "http://tempuri.org/IConsultaCFDIService/Consulta" },
+      body: `<?xml version="1.0" encoding="utf-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:tem="http://tempuri.org/"><soapenv:Header/><soapenv:Body><tem:Consulta><tem:expresionImpresa>${exp}</tem:expresionImpresa></tem:Consulta></soapenv:Body></soapenv:Envelope>`,
+    }
+  })
+  let respuestas: { status: number; text: string }[] = []
+  let fallo: string | null = null
+  try { respuestas = reqs.length ? c.p.fetchAll(reqs) : [] } catch (e: any) { fallo = e?.message || String(e) }
+
+  let k = 0
+  const resultados = cfdis.map((x, i) => {
+    if (!validos[i]) return { uuid: x?.uuid, ok: false, metodo: "local", estado: "Error", vigente: false, satError: "Datos del CFDI inválidos" }
+    const res = respuestas[k++]
+    if (fallo || !res) return { uuid: x.uuid, ok: false, metodo: "local", estado: "Error", vigente: false, satError: fallo || "Sin respuesta" }
+    if (res.status < 200 || res.status >= 300) return { uuid: x.uuid, ok: false, metodo: "local", estado: "Error", vigente: false, satError: `HTTP ${res.status}` }
+    const xml = res.text
+    const pick = (...tags: string[]) => {
+      for (const t of tags) { const m = xml.match(new RegExp(`<(?:[^:>]+:)?${t}>([^<]+)<\\/(?:[^:>]+:)?${t}>`)); if (m) return m[1].trim() }
+      return null
+    }
+    let estado = pick("Estado")
+    if (!estado) estado = xml.includes("Vigente") ? "Vigente" : xml.includes("Cancelado") ? "Cancelado" : "No Encontrado"
+    return { uuid: x.uuid, ok: true, metodo: "sat-soap", estado, vigente: estado === "Vigente", codigoEstatus: pick("CodigoEstatus") }
+  })
+  return { resultados, total: cfdis.length }
+}
+
+// ── Despachador ──────────────────────────────────────────────────────────────
+export interface Peticion { fn: string; args?: any }
+export interface Respuesta { data?: any; error?: string }
+
+const ACCIONES: Record<string, (c: Ctx, a: any) => any> = {
+  boot, adminUsuarios, preferenciaCorreo, subir, urlsDeArchivos, borrarArchivos, avisar, validarSat,
+}
+
+/** Las lecturas no necesitan candado; cualquier otra petición sí. */
+export function soloLectura(reqs: Peticion[]): boolean {
+  return reqs.every(r => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat"
+    || (r.fn === "q" && (r.args as Consulta)?.op === "select"))
+}
+
+export function despachar(p: Platform, reqs: Peticion[]): Respuesta[] {
+  let c: Ctx
+  try { c = new Ctx(p) } catch (e: any) {
+    p.log("No se pudo iniciar el contexto", e && e.stack || e)
+    return reqs.map(() => ({ error: "No se pudo leer la base de datos: " + (e?.message || e) }))
+  }
+  return reqs.map(r => {
+    try {
+      if (r.fn === "q") return { data: ejecutar(c, r.args) }
+      const f = ACCIONES[r.fn]
+      if (!f) return { error: `Función desconocida: ${r.fn}` }
+      return { data: f(c, r.args || {}) }
+    } catch (e: any) {
+      if (!(e instanceof ErrorAccion)) p.log("Error en", r.fn, e && e.stack || e)
+      return { error: e?.message || String(e) }
+    }
+  })
+}

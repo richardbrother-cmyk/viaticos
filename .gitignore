@@ -1,0 +1,6 @@
+node_modules/
+dist-demo/
+.clasp.json
+.clasprc.json
+*.log
+.DS_Store

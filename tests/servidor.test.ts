@@ -1,0 +1,230 @@
+import { describe, it, expect, beforeEach } from "vitest"
+import { despachar, soloLectura, type Peticion } from "../server/core/actions"
+import { parseSelect } from "../server/core/engine"
+import { MemoryStore, datosDemo, plataformaDemo, type Correo } from "../server/mock/memory"
+import { SheetsStore } from "../server/gas/sheets"
+import { LibroFalso } from "./hoja-falsa"
+
+let store: MemoryStore, correos: Correo[], quien: string, archivos: Record<string, any>
+const como = (id: string) => { quien = id ? `${id}@demo.test` : "" }
+const llamar = (fn: string, args?: any) => {
+  const [r] = despachar(plataformaDemo({ store, email: () => quien, correos, archivos }), [{ fn, args }])
+  if (r.error) throw new Error(r.error)
+  return r.data
+}
+const q = (c: any) => llamar("q", { filters: [], ...c })
+const eq = (col: string, val: any) => ({ col, op: "eq", val })
+
+beforeEach(() => { store = new MemoryStore(datosDemo()); correos = []; archivos = {}; como("usuario") })
+
+describe("sesión", () => {
+  it("identifica al usuario por su correo de Google", () => {
+    expect(llamar("boot").usuario.nombre).toBe("Úrsula Usuario")
+    quien = "USUARIO@Demo.Test"
+    expect(llamar("boot").usuario.id).toBe("usuario")
+  })
+  it("no deja entrar a quien no está dado de alta, está inactivo o no trae correo", () => {
+    quien = "extraño@otro.com"
+    expect(llamar("boot")).toMatchObject({ usuario: null, motivo: "sin_alta" })
+    expect(q({ table: "solicitudes", op: "select" }).error.message).toMatch(/Sesión/)
+    quien = ""
+    expect(llamar("boot").motivo).toBe("sin_correo")
+    como("admin"); q({ table: "usuarios", op: "update", values: { activo: false }, filters: [eq("id", "usuario")] })
+    como("usuario"); expect(llamar("boot").usuario).toBeNull()
+  })
+})
+
+describe("consultas", () => {
+  it("interpreta select con tablas anidadas, alias y pistas", () => {
+    const s = parseSelect("*, cfdi:comprobantes_cfdi(id, uuid), actor:usuarios!usuario_id(nombre), solicitudes!inner(status)")
+    expect(s.cols).toBe("*")
+    expect(s.embeds.map(e => [e.nombre, e.tabla, e.fk, e.inner])).toEqual([
+      ["cfdi", "comprobantes_cfdi", undefined, false], ["actor", "usuarios", "usuario_id", false], ["solicitudes", "solicitudes", undefined, true]])
+  })
+  it("anida hijos y padres, filtra, ordena y limita", () => {
+    como("admin")
+    const r = q({ table: "solicitudes", op: "select", select: "id, monto, cfdi:comprobantes_cfdi(uuid,total), quien:usuarios!usuario_id(nombre)",
+      filters: [{ col: "status", op: "in", val: ["liberado", "parcial"] }, { col: "monto", op: "gt", val: 5000 }], order: [{ col: "monto", asc: false }] })
+    expect(r.error).toBeNull()
+    expect(r.data.map((x: any) => x.id)).toEqual(["ANT-2026-1005", "ANT-2026-1006"])
+    expect(r.data[0]).toEqual({ id: "ANT-2026-1005", monto: 9000, cfdi: [], quien: { nombre: "Úrsula Usuario" } })
+    const una = q({ table: "solicitudes", op: "select", select: "*, cfdi:comprobantes_cfdi(*)", filters: [eq("id", "COM-2026-1007")], single: "single" })
+    expect(una.data.cfdi).toHaveLength(2)
+    expect(q({ table: "solicitudes", op: "select", filters: [eq("id", "NO-EXISTE")], single: "single" }).error.code).toBe("PGRST116")
+    expect(q({ table: "solicitudes", op: "select", filters: [eq("id", "NO-EXISTE")], single: "maybe" })).toEqual({ data: null, error: null })
+    expect(q({ table: "solicitudes", op: "select", limit: 2 }).data).toHaveLength(2)
+  })
+  it("soporta not, like e !inner con filtro sobre la tabla anidada", () => {
+    como("admin")
+    const sinExcluidas = q({ table: "solicitudes", op: "select", select: "id", filters: [{ col: "status", op: "in", val: '("solicitado","rechazado")', neg: true }] })
+    expect(sinExcluidas.data.map((x: any) => x.id)).not.toContain("ANT-2026-1001")
+    const conUuid = q({ table: "comprobantes_cfdi", op: "select", select: "uuid", filters: [{ col: "uuid", op: "like", val: "SIN-UUID%", neg: true }] })
+    expect(conUuid.data).toHaveLength(3)
+    const vivas = q({ table: "comprobantes_cfdi", op: "select", select: "uuid, solicitudes!inner(status)", filters: [{ col: "solicitudes.status", op: "eq", val: "rechazado", neg: true }] })
+    expect(vivas.data.map((x: any) => x.solicitudes.status)).not.toContain("rechazado")
+    expect(vivas.data).toHaveLength(3)
+  })
+  it("rechaza tablas internas o inexistentes", () => {
+    como("admin")
+    expect(q({ table: "archivos", op: "select" }).error).toBeTruthy()
+    expect(q({ table: "otra", op: "select" }).error).toBeTruthy()
+  })
+})
+
+describe("reglas de acceso (equivalentes al RLS original)", () => {
+  const ids = () => q({ table: "solicitudes", op: "select", select: "id" }).data.map((x: any) => x.id)
+  it("cada rol ve solo las solicitudes que le tocan", () => {
+    expect(ids().sort()).toEqual(["ANT-2026-1001", "ANT-2026-1004", "ANT-2026-1005", "REE-2026-1008"])
+    como("gerente"); expect(ids()).toHaveLength(8) // todo su equipo
+    como("tesoreria"); expect(ids()).toHaveLength(8)
+    como("contador"); expect(ids()).toHaveLength(8)
+  })
+  it("comprobantes, bitácora y notificaciones siguen a la solicitud o al dueño", () => {
+    expect(q({ table: "comprobantes_cfdi", op: "select" }).data.map((x: any) => x.id)).toEqual(["cf-4"])
+    expect(q({ table: "bitacora", op: "select", filters: [eq("solicitud_id", "ANT-2026-1003")] }).data).toEqual([])
+    expect(q({ table: "notificaciones", op: "select" }).data).toHaveLength(2)
+    como("colaborador"); expect(q({ table: "notificaciones", op: "select" }).data).toHaveLength(0)
+  })
+  it("oculta banco y CLABE de otras personas a quien no paga ni contabiliza", () => {
+    como("colaborador")
+    const u = q({ table: "usuarios", op: "select", filters: [eq("id", "usuario")], single: "single" }).data
+    expect(u.nombre).toBe("Úrsula Usuario"); expect(u.clabe).toBeNull()
+    expect(q({ table: "usuarios", op: "select", filters: [eq("id", "colaborador")], single: "single" }).data.clabe).toBe("002180700123456784")
+    como("tesoreria")
+    expect(q({ table: "usuarios", op: "select", filters: [eq("id", "usuario")], single: "single" }).data.clabe).toBe("012180001234567895")
+  })
+  it("solo se crean solicitudes propias y en estado solicitado", () => {
+    const base = { id: "ANT-X", tipo: "anticipo", concepto: "x", monto: 100, status: "solicitado", usuario_id: "usuario" }
+    expect(q({ table: "solicitudes", op: "insert", values: base }).error).toBeNull()
+    expect(q({ table: "solicitudes", op: "insert", values: base }).error.message).toMatch(/duplicate/)
+    expect(q({ table: "solicitudes", op: "insert", values: { ...base, id: "ANT-Y", usuario_id: "colaborador" } }).error).toBeTruthy()
+    expect(q({ table: "solicitudes", op: "insert", values: { ...base, id: "ANT-Z", status: "liberado" } }).error).toBeTruthy()
+  })
+  it("el solicitante no puede aprobarse ni tocar solicitudes ajenas; el gerente sí autoriza a su equipo", () => {
+    const aprobar = (id: string) => q({ table: "solicitudes", op: "update", values: { status: "autorizado" }, filters: [eq("id", id)], returning: true })
+    expect(aprobar("ANT-2026-1001").error).toBeTruthy()
+    como("colaborador"); expect(aprobar("ANT-2026-1001").data).toEqual([]) // ni la ve
+    como("contador"); expect(aprobar("ANT-2026-1001").data).toEqual([])   // solo lectura
+    como("gerente"); expect(aprobar("ANT-2026-1001").data[0].status).toBe("autorizado")
+    como("usuario") // sí puede corregir y reenviar lo suyo
+    expect(q({ table: "solicitudes", op: "update", values: { status: "solicitado", motivo_rechazo: null }, filters: [eq("id", "REE-2026-1008")], returning: true }).data[0].status).toBe("solicitado")
+  })
+  it("catálogos: escribe administración, borra solo admin; demo no asciende a nadie", () => {
+    const nueva = { cuenta: "999", nombre: "Prueba", grupo: "X" }
+    expect(q({ table: "cuentas_contables", op: "insert", values: nueva }).error).toBeTruthy()
+    como("admin")
+    expect(q({ table: "cuentas_contables", op: "insert", values: nueva }).error).toBeNull()
+    expect(q({ table: "ajustes", op: "upsert", values: { clave: "dias_max_factura", valor: "45" } }).error).toBeNull()
+    expect(q({ table: "ajustes", op: "upsert", values: { clave: "nuevo", valor: "1" } }).error).toBeNull()
+    expect(store.rows("ajustes").map(a => a.valor)).toEqual(["45", "1"])
+    q({ table: "usuarios", op: "update", values: { rol: "demo" }, filters: [eq("id", "contador")] })
+    como("contador")
+    expect(q({ table: "usuarios", op: "update", values: { rol: "admin" }, filters: [eq("id", "usuario")] }).error).toBeTruthy()
+    expect(q({ table: "cuentas_contables", op: "delete", filters: [eq("cuenta", "999")], returning: true }).data).toEqual([])
+    como("admin")
+    expect(q({ table: "cuentas_contables", op: "delete", filters: [eq("cuenta", "999")], returning: true }).data).toHaveLength(1)
+  })
+  it("la bitácora queda a nombre de quien actúa y no se edita", () => {
+    q({ table: "bitacora", op: "insert", values: { solicitud_id: "ANT-2026-1001", accion: "nota", usuario_id: "admin", detalle: "x" } })
+    const b = store.rows("bitacora").at(-1)!
+    expect(b.usuario_id).toBe("usuario"); expect(b.id).toBeTruthy(); expect(b.ts).toBeTruthy()
+    como("admin")
+    expect(q({ table: "bitacora", op: "update", values: { detalle: "y" }, filters: [eq("id", b.id)], returning: true }).data).toEqual([])
+    expect(q({ table: "solicitudes", op: "update", values: { status: "x" } }).error.message).toMatch(/filtro/)
+  })
+})
+
+describe("acciones", () => {
+  it("alta y baja de usuarios solo para administración", () => {
+    expect(() => llamar("adminUsuarios", { accion: "createUser", body: { nombre: "N", email: "n@demo.test", rol: "usuario" } })).toThrow(/No autorizado/)
+    como("admin")
+    const { userId } = llamar("adminUsuarios", { accion: "createUser", body: { nombre: "Nora Nueva", email: "Nora@Demo.Test", rol: "usuario", centro: "CB-100" } })
+    expect(store.rows("usuarios").find(u => u.id === userId)).toMatchObject({ correo: "nora@demo.test", iniciales: "NN", centro_id: "CB-100", activo: true })
+    expect(() => llamar("adminUsuarios", { accion: "createUser", body: { nombre: "Otra", email: "nora@demo.test", rol: "usuario" } })).toThrow(/Ya existe/)
+    expect(() => llamar("adminUsuarios", { accion: "deleteUser", body: { userId: "usuario" } })).toThrow(/solicitudes/)
+    expect(llamar("adminUsuarios", { accion: "deleteUser", body: { userId } })).toEqual({ success: true })
+    quien = "nora@demo.test"; expect(llamar("boot").usuario).toBeNull()
+  })
+  it("avisa por correo respetando la preferencia de cada quien", () => {
+    const r = llamar("avisar", { userIds: ["gerente", "admin", "no-existe"], title: "Nuevo <anticipo>", body: "Úrsula solicitó $100", path: "/solicitudes/ANT-2026-1001" })
+    expect(r.enviados).toBe(2)
+    expect(correos[0]).toMatchObject({ to: "gerente@demo.test", subject: "Viáticos · Nuevo <anticipo>" })
+    expect(correos[0].html).toContain("Nuevo &lt;anticipo&gt;")
+    expect(correos[0].text).toContain("?p=%2Fsolicitudes%2FANT-2026-1001")
+    como("gerente"); llamar("preferenciaCorreo", { activo: false })
+    como("usuario"); expect(llamar("avisar", { userIds: ["gerente"], title: "t", body: "b" }).enviados).toBe(0)
+  })
+  it("archivos: solo los abre quien los subió o quien puede ver la solicitud", () => {
+    const { path } = llamar("subir", { ruta: "REE-2026-1008/1.pdf", nombre: "ticket.pdf", mime: "application/pdf", base64: "QUJD" })
+    q({ table: "comprobantes_cfdi", op: "update", values: { archivo_url: path }, filters: [eq("id", "cf-4")] })
+    const url = (ref: string) => llamar("urlsDeArchivos", { refs: [ref] }).urls[ref]
+    expect(url(path)).toContain("base64,QUJD")
+    expect(url("drive:cualquier-otro-id")).toBeNull() // no registrado por la app
+    como("colaborador"); expect(url(path)).toBeNull()
+    como("gerente"); expect(url(path)).toBeTruthy()
+    como("usuario")
+    expect(() => llamar("subir", { ruta: "x", nombre: "malo.exe", mime: "x", base64: "QQ==" })).toThrow(/no permitido/)
+  })
+  it("valida CFDI ante el SAT y descarta datos mal formados sin consultarlos", () => {
+    const bueno = { uuid: "a1b2c3d4-0000-4000-8000-000000000001", rfcEmisor: "AAA010101AAA", rfcReceptor: "EMP010101AB1", total: 1240.5 }
+    const enviados: any[] = []
+    const p = plataformaDemo({ store, email: () => quien, fetchAll: reqs => { enviados.push(...reqs); return reqs.map(() => ({ status: 200, text: "<a:Estado>Cancelado</a:Estado>" })) } })
+    const [r] = despachar(p, [{ fn: "validarSat", args: { cfdis: [bueno, { ...bueno, uuid: "x</tem:expresionImpresa>" }] } }])
+    expect(enviados).toHaveLength(1)
+    expect(enviados[0].body).toContain("?re=AAA010101AAA&amp;rr=EMP010101AB1&amp;tt=1240.50&amp;id=A1B2C3D4-0000-4000-8000-000000000001")
+    expect(r.data.resultados.map((x: any) => x.estado)).toEqual(["Cancelado", "Error"])
+  })
+  it("distingue lotes de solo lectura (sin candado) de los que escriben", () => {
+    const leer: Peticion = { fn: "q", args: { table: "usuarios", op: "select" } }
+    expect(soloLectura([leer, { fn: "boot" }])).toBe(true)
+    expect(soloLectura([leer, { fn: "q", args: { table: "usuarios", op: "update" } }])).toBe(false)
+    expect(soloLectura([{ fn: "subir" }])).toBe(false)
+  })
+})
+
+describe("almacén sobre Google Sheets", () => {
+  it("crea la hoja, conserva texto exacto y convierte tipos al leer", () => {
+    const libro = new LibroFalso()
+    const s = new SheetsStore(libro)
+    s.insert("usuarios", [{ id: "u1", nombre: "Ana", correo: "ana@x.com", rol: "usuario", clabe: "012180001234567895", division: "0042", activo: true }])
+    s.insert("solicitudes", [{ id: "A-1", tipo: "anticipo", concepto: "=HYPERLINK(\"x\")", usuario_id: "u1", monto: 1234.5, status: "solicitado" }])
+    const hoja = libro.hojas.usuarios
+    expect(hoja.celdas[0].slice(0, 3)).toEqual(["id", "nombre", "iniciales"])
+    expect(hoja.celdas[1][hoja.celdas[0].indexOf("clabe")]).toBe("012180001234567895")
+    expect(libro.hojas.solicitudes.celdas[1][2]).toBe("'=HYPERLINK(\"x\")") // no se guarda como fórmula
+
+    const otra = new SheetsStore(libro) // otra ejecución: vuelve a leer de la hoja
+    expect(otra.rows("usuarios")[0]).toMatchObject({ clabe: "012180001234567895", division: "0042", activo: true, gerente_id: null })
+    expect(otra.rows("solicitudes")[0]).toMatchObject({ monto: 1234.5, concepto: "=HYPERLINK(\"x\")", comprobantes: null })
+  })
+  it("actualiza y borra la fila correcta aunque haya filas en blanco, y agrega columnas nuevas", () => {
+    const libro = new LibroFalso()
+    const s = new SheetsStore(libro)
+    s.insert("centros", ["A", "B", "C", "D"].map(id => ({ id, nombre: "Centro " + id, activo: true })))
+    libro.hojas.centros.celdas[2] = ["", "", "", "", ""] // alguien vació la fila de B a mano
+    const t = new SheetsStore(libro)
+    expect(t.rows("centros").map(r => r.id)).toEqual(["A", "C", "D"])
+    t.update("centros", [{ idx: 1, fila: { ...t.rows("centros")[1], nombre: "Cambiado", responsable: "Luis" } }])
+    t.remove("centros", [0])
+    t.insert("centros", [{ id: "E", nombre: "Centro E", activo: false }])
+    const u = new SheetsStore(libro)
+    expect(u.rows("centros")).toEqual([
+      { id: "C", nombre: "Cambiado", depto: null, division: null, activo: true, responsable: "Luis" },
+      { id: "D", nombre: "Centro D", depto: null, division: null, activo: true, responsable: null },
+      { id: "E", nombre: "Centro E", depto: null, division: null, activo: false, responsable: null },
+    ])
+  })
+  it("el servidor completo funciona igual sobre hojas que en memoria", () => {
+    const libro = new LibroFalso()
+    const s = new SheetsStore(libro)
+    const demo = datosDemo()
+    Object.keys(demo).forEach(t => s.insert(t, demo[t]))
+    const p = plataformaDemo({ store: new SheetsStore(libro), email: () => "gerente@demo.test" })
+    const [a, b] = despachar(p, [
+      { fn: "q", args: { table: "solicitudes", op: "update", values: { status: "autorizado" }, filters: [eq("id", "ANT-2026-1001")] } },
+      { fn: "q", args: { table: "solicitudes", op: "select", select: "id,status,monto,saldo_pendiente", filters: [eq("id", "ANT-2026-1001")], single: "single" } },
+    ])
+    expect(a.data.error).toBeNull()
+    expect(b.data.data).toEqual({ id: "ANT-2026-1001", status: "autorizado", monto: 8500, saldo_pendiente: 8500 })
+  })
+})
