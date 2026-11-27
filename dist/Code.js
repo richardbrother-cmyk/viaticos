@@ -745,7 +745,7 @@ var App = (() => {
       try {
         c.p.sendMail({
           to: u.correo,
-          subject: `Vi\xE1ticos \xB7 ${titulo}`,
+          subject: `Vi\xE1ticos Zapata \xB7 ${titulo}`,
           text: `${titulo}
 
 ${cuerpo}
@@ -971,7 +971,7 @@ Enviado por ${c.yo.nombre}.`,
   };
 
   // server/gas/main.ts
-  var NOMBRE_APP = "Vi\xE1ticos";
+  var NOMBRE_APP = "Vi\xE1ticos Zapata";
   var props = () => PropertiesService.getScriptProperties();
   function abrirLibro() {
     const id = props().getProperty("SPREADSHEET_ID");

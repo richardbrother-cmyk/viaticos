@@ -13,7 +13,7 @@ import { SheetsStore } from "./sheets"
 declare const SpreadsheetApp: any, PropertiesService: any, Session: any, Utilities: any, ScriptApp: any,
   MailApp: any, UrlFetchApp: any, DriveApp: any, LockService: any, HtmlService: any, console: any
 
-const NOMBRE_APP = "Viáticos"
+const NOMBRE_APP = "Viáticos Zapata"
 const props = () => PropertiesService.getScriptProperties()
 
 function abrirLibro(): any {

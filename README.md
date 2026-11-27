@@ -1,4 +1,4 @@
-# Viáticos — versión Google Apps Script
+# Viáticos Zapata — versión Google Apps Script
 
 Sistema de gestión de viáticos y gastos corporativos (anticipos, reembolsos, comprobación con CFDI, autorización por gerente y administración, liberación de pagos por tesorería y pólizas para contabilidad) que corre **completo dentro de Google Workspace**:
 
@@ -16,7 +16,7 @@ Es una adaptación de la app original (Next.js + Supabase + Cloudflare). Las pan
 
 Conviene hacerla con una cuenta de la organización que vaya a ser la "dueña" del sistema (por ejemplo una cuenta de servicio como `viaticos@…`): esa cuenta será propietaria del libro y de la carpeta, y los correos de aviso saldrán a su nombre.
 
-1. **Compilar** (necesita Node 20 o superior):
+1. **Compilar (opcional).** El repositorio ya trae en `dist/` los tres archivos que se suben a Google (`index.html`, `Code.js` y `appsscript.json`), así que puedes saltarte este paso. Solo hace falta si cambias el código, y se hace en la terminal de una computadora con [Node.js](https://nodejs.org) 20 o superior, dentro de la carpeta del repositorio; no se ejecuta en Google Apps Script:
 
    ```bash
    npm install
@@ -25,8 +25,6 @@ Conviene hacerla con una cuenta de la organización que vaya a ser la "dueña" d
    ```bash
    npm run build
    ```
-
-   Esto deja en `dist/` los tres archivos que se suben: `index.html`, `Code.js` y `appsscript.json`. El repositorio ya trae una copia compilada, así que este paso solo hace falta si cambias el código.
 
 2. **Crear el proyecto de Apps Script** en [script.google.com](https://script.google.com) → Nuevo proyecto, y copiar su ID (Configuración del proyecto → ID de la secuencia de comandos).
 
@@ -48,7 +46,7 @@ Conviene hacerla con una cuenta de la organización que vaya a ser la "dueña" d
 
    Sin clasp también se puede: en el editor de Apps Script pega `dist/Code.js` en `Código.gs`, crea un archivo HTML llamado `index` con el contenido de `dist/index.html`, y en Configuración activa "Mostrar el archivo de manifiesto" para pegar `dist/appsscript.json`.
 
-4. **Preparar la base**: en el editor elige la función `setup` y pulsa Ejecutar. Google pedirá autorizar el acceso a Sheets, Drive, Gmail y conexiones externas (el SAT). `setup` crea el libro "Viáticos — Base de datos" y la carpeta "Viáticos — Comprobantes", carga un catálogo inicial y da de alta como administrador a quien lo ejecuta. Los enlaces a ambos aparecen en el registro de ejecución. Se puede volver a correr sin perder datos.
+4. **Preparar la base**: en el editor elige la función `setup` y pulsa Ejecutar. Google pedirá autorizar el acceso a Sheets, Drive, Gmail y conexiones externas (el SAT). `setup` crea el libro "Viáticos Zapata — Base de datos" y la carpeta "Viáticos Zapata — Comprobantes", carga un catálogo inicial y da de alta como administrador a quien lo ejecuta. Los enlaces a ambos aparecen en el registro de ejecución. Se puede volver a correr sin perder datos.
 
 5. **Publicar**: Implementar → Nueva implementación → Aplicación web, con *Ejecutar como: Yo* y *Quién tiene acceso: Cualquier usuario de la organización*. La URL que entrega es la dirección de la app.
 

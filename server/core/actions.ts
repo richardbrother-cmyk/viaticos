@@ -156,7 +156,7 @@ function avisar(c: Ctx, a: { userIds: string[]; title: string; body: string; pat
     try {
       c.p.sendMail({
         to: u.correo,
-        subject: `Viáticos · ${titulo}`,
+        subject: `Viáticos Zapata · ${titulo}`,
         text: `${titulo}\n\n${cuerpo}\n\nAbrir en la app: ${enlace}\n\nEnviado por ${c.yo!.nombre}.`,
         html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1d1d1f">
 <h2 style="font-size:18px;margin:0 0 12px">${esc(titulo)}</h2>

@@ -148,7 +148,7 @@ describe("acciones", () => {
   it("avisa por correo respetando la preferencia de cada quien", () => {
     const r = llamar("avisar", { userIds: ["gerente", "admin", "no-existe"], title: "Nuevo <anticipo>", body: "Úrsula solicitó $100", path: "/solicitudes/ANT-2026-1001" })
     expect(r.enviados).toBe(2)
-    expect(correos[0]).toMatchObject({ to: "gerente@demo.test", subject: "Viáticos · Nuevo <anticipo>" })
+    expect(correos[0]).toMatchObject({ to: "gerente@demo.test", subject: "Viáticos Zapata · Nuevo <anticipo>" })
     expect(correos[0].html).toContain("Nuevo &lt;anticipo&gt;")
     expect(correos[0].text).toContain("?p=%2Fsolicitudes%2FANT-2026-1001")
     como("gerente"); llamar("preferenciaCorreo", { activo: false })

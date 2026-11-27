@@ -52,7 +52,7 @@ describe("servidor compilado dentro de un Apps Script simulado", () => {
     expect(ins.data.error).toBeNull()
     expect(g.estado.candados).toBe(candadosAntes + 1)
     expect(aviso.data.enviados).toBe(1)
-    expect(g.estado.correos[0]).toMatchObject({ to: "gema@empresa.com", subject: "Viáticos · Nuevo anticipo por autorizar", name: "Viáticos" })
+    expect(g.estado.correos[0]).toMatchObject({ to: "gema@empresa.com", subject: "Viáticos Zapata · Nuevo anticipo por autorizar", name: "Viáticos Zapata" })
     expect(g.estado.correos[0].htmlBody).toContain("https://script.google.com/a/macros/empresa.com/s/ABC/exec?p=%2Fsolicitudes%2FANT-2026-0001")
     // Luis no puede aprobarse
     expect(g.api([{ fn: "q", args: { table: "solicitudes", op: "update", values: { status: "liberado" }, filters: [eq("id", "ANT-2026-0001")] } }])[0].data.error).toBeTruthy()
