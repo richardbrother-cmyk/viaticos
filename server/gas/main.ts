@@ -11,7 +11,7 @@ import { SEMILLA } from "../core/seed"
 import { SheetsStore } from "./sheets"
 
 declare const SpreadsheetApp: any, PropertiesService: any, Session: any, Utilities: any, ScriptApp: any,
-  MailApp: any, GmailApp: any, UrlFetchApp: any, DriveApp: any, LockService: any, HtmlService: any, console: any
+  MailApp: any, UrlFetchApp: any, DriveApp: any, LockService: any, HtmlService: any, console: any
 
 const NOMBRE_APP = "Viáticos Zapata"
 const props = () => PropertiesService.getScriptProperties()
@@ -39,14 +39,7 @@ function plataforma(): Platform {
     uuid: () => Utilities.getUuid(),
     now: () => new Date(),
     appUrl: () => props().getProperty("APP_URL") || ScriptApp.getService().getUrl() || "",
-    sendMail: m => {
-      // Con la propiedad CORREO_REMITENTE los avisos salen desde ese alias (p. ej. viaticos@…),
-      // siempre que esté dado de alta en Gmail → Configuración → Cuentas → "Enviar como".
-      const alias = (props().getProperty("CORREO_REMITENTE") || "").trim().toLowerCase()
-      if (alias && GmailApp.getAliases().map((a: string) => a.toLowerCase()).includes(alias))
-        GmailApp.sendEmail(m.to, m.subject, m.text, { htmlBody: m.html, name: NOMBRE_APP, from: alias })
-      else MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.text, htmlBody: m.html, name: NOMBRE_APP })
-    },
+    sendMail: m => MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.text, htmlBody: m.html, name: NOMBRE_APP }),
     mailQuota: () => MailApp.getRemainingDailyQuota(),
     fetchAll: (reqs: HttpReq[]) => UrlFetchApp.fetchAll(reqs.map(r => ({
       url: r.url, method: r.method, contentType: r.contentType, headers: r.headers, payload: r.body, muteHttpExceptions: true,

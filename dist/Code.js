@@ -995,12 +995,7 @@ Enviado por ${c.yo.nombre}.`,
       uuid: () => Utilities.getUuid(),
       now: () => /* @__PURE__ */ new Date(),
       appUrl: () => props().getProperty("APP_URL") || ScriptApp.getService().getUrl() || "",
-      sendMail: (m) => {
-        const alias = (props().getProperty("CORREO_REMITENTE") || "").trim().toLowerCase();
-        if (alias && GmailApp.getAliases().map((a) => a.toLowerCase()).includes(alias))
-          GmailApp.sendEmail(m.to, m.subject, m.text, { htmlBody: m.html, name: NOMBRE_APP, from: alias });
-        else MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.text, htmlBody: m.html, name: NOMBRE_APP });
-      },
+      sendMail: (m) => MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.text, htmlBody: m.html, name: NOMBRE_APP }),
       mailQuota: () => MailApp.getRemainingDailyQuota(),
       fetchAll: (reqs) => UrlFetchApp.fetchAll(reqs.map((r) => ({
         url: r.url,

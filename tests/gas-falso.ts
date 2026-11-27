@@ -47,7 +47,6 @@ export function crearGas(codigo: string, email = "admin@empresa.com"): GasFalso 
     Utilities: { getUuid: () => "uuid-" + ++n, base64Decode: (s: string) => Buffer.from(s, "base64"), newBlob: (bytes: any, mime: string, nombre: string) => ({ bytes, mime, nombre }) },
     ScriptApp: { getService: () => ({ getUrl: () => "https://script.google.com/a/macros/empresa.com/s/ABC/exec" }) },
     MailApp: { sendEmail: (m: any) => estado.correos.push(m), getRemainingDailyQuota: () => 1500 },
-    GmailApp: { getAliases: () => ["viaticos@empresa.com"], sendEmail: (to: string, subject: string, body: string, o: any) => estado.correos.push({ to, subject, body, ...o }) },
     UrlFetchApp: { fetchAll: (reqs: any[]) => { estado.fetch.push(...reqs); return reqs.map(() => ({ getResponseCode: () => 200, getContentText: () => "<a:Estado>Vigente</a:Estado>" })) } },
     DriveApp: { Access: { DOMAIN_WITH_LINK: "DOMAIN_WITH_LINK", PRIVATE: "PRIVATE" }, Permission: { VIEW: "VIEW" },
       createFolder: () => raiz, getFolderById: () => raiz, getFileById: (id: string) => { if (!estado.archivos[id]) throw new Error("No existe"); return estado.archivos[id] } },
