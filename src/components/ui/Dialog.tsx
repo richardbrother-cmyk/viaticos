@@ -25,10 +25,15 @@ const WIDTH = { sm: 400, md: 520, lg: 680 }
  */
 export function Dialog({ open, onClose, title, description, children, footer, size = "md", dismissible = true }: Props) {
   const panelRef = useRef<HTMLDivElement>(null)
+  // onClose y dismissible cambian en cada render de quien usa el diálogo. Se leen desde
+  // una referencia para que el efecto (y su enfoque inicial) corra solo al abrir: si
+  // dependiera de ellos, cada tecla devolvería el foco al primer campo.
+  const actual = useRef({ onClose, dismissible })
+  useEffect(() => { actual.current = { onClose, dismissible } })
 
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && dismissible) onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && actual.current.dismissible) actual.current.onClose() }
     document.addEventListener("keydown", onKey)
     const prev = document.body.style.overflow
     document.body.style.overflow = "hidden"
@@ -38,7 +43,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
       el?.focus()
     }, 50)
     return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; clearTimeout(t) }
-  }, [open, onClose, dismissible])
+  }, [open])
 
   if (!open || typeof document === "undefined") return null
 

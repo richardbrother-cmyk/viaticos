@@ -5,7 +5,6 @@ import { Toast } from "@/components/ui/Toast"
 import { Dialog } from "@/components/ui/Dialog"
 import { Plus } from "lucide-react"
 
-const DIVISIONES = ["4105","4106","4111","4113"]
 const DEPTOS = ["Operaciones","Administración","Ventas","Finanzas","Recursos Humanos","Sistemas","Dirección"]
 
 export default function AdminCentrosPage() {
@@ -24,7 +23,7 @@ export default function AdminCentrosPage() {
   }
   useEffect(() => { load() }, [])
 
-  const openNuevo = () => setEditing({ id:"", nombre:"", depto:"Operaciones", division:"4105", activo:true })
+  const openNuevo = () => setEditing({ id:"", nombre:"", depto:"Operaciones", activo:true })
 
   const guardar = async () => {
     if (!editing) return
@@ -32,7 +31,7 @@ export default function AdminCentrosPage() {
     setGuardando(true)
     const sb = createClient()
     const exists = centros.find(c => c.id === editing.id)
-    const row = { id: editing.id.toUpperCase().trim(), nombre: editing.nombre, depto: editing.depto, division: editing.division, activo: editing.activo ?? true }
+    const row = { id: editing.id.toUpperCase().trim(), nombre: editing.nombre, depto: editing.depto, activo: editing.activo ?? true }
     const { error } = exists
       ? await sb.from("centros").update(row).eq("id", editing.id)
       : await sb.from("centros").insert(row)
@@ -67,7 +66,7 @@ export default function AdminCentrosPage() {
         open={!!editing}
         onClose={()=>setEditing(null)}
         title={`${esEdicion?"Editar":"Nuevo"} centro`}
-        description="Clave, nombre, departamento y división SAP del centro de beneficio"
+        description="Clave, nombre y departamento. El centro sirve para todas las divisiones."
         size="md"
         dismissible={!guardando}
         footer={<>
@@ -93,12 +92,6 @@ export default function AdminCentrosPage() {
                 {DEPTOS.map(d=><option key={d}>{d}</option>)}
               </select>
             </div>
-            <div className="field">
-              <label>División SAP</label>
-              <select className="select" value={editing.division||"4105"} onChange={e=>setEditing({...editing,division:e.target.value})}>
-                {DIVISIONES.map(d=><option key={d}>{d}</option>)}
-              </select>
-            </div>
           </div>
         )}
       </Dialog>
@@ -108,14 +101,13 @@ export default function AdminCentrosPage() {
 
       <div className="card" style={{padding:0,overflow:"auto"}}>
         <table className="t cards" style={{minWidth:600}}>
-          <thead><tr><th>Clave</th><th>Nombre</th><th>Depto</th><th>División</th><th>Activo</th><th></th></tr></thead>
+          <thead><tr><th>Clave</th><th>Nombre</th><th>Depto</th><th>Activo</th><th></th></tr></thead>
           <tbody>
             {filtrados.map((c:any)=>(
               <tr key={c.id} style={{opacity:c.activo?1:.5}}>
                 <td className="mono cell-sub" style={{fontWeight:700}}>{c.id}</td>
                 <td className="cell-title" style={{fontWeight:500}}>{c.nombre}</td>
                 <td data-label="Depto" style={{fontSize:12,color:"var(--text-3)"}}>{c.depto}</td>
-                <td className="mono" data-label="División" style={{fontSize:12}}>{c.division}</td>
                 <td data-label="Activo"><span style={{fontSize:11,padding:"2px 8px",borderRadius:10,fontWeight:600,
                   background:c.activo?"var(--success-soft)":"var(--surface-2)",
                   color:c.activo?"var(--success)":"var(--text-3)"}}>{c.activo?"Activo":"Inactivo"}</span></td>
