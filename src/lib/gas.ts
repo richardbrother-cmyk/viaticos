@@ -4,7 +4,18 @@
 
 declare const __DEMO__: boolean
 
-interface Peticion { fn: string; args?: unknown }
+interface Peticion { fn: string; args?: unknown; como?: string | null }
+
+// A nombre de quién se trabaja: el id de un usuario administrado, o null para la cuenta propia.
+// Viaja en cada petición y el servidor comprueba que de verdad lo administres.
+const K_COMO = "viaticos-como"
+let como: string | null = null
+try { como = localStorage.getItem(K_COMO) } catch { /* sin almacenamiento */ }
+export const actuandoComo = () => como
+export function fijarComo(id: string | null) {
+  como = id
+  try { if (id) localStorage.setItem(K_COMO, id); else localStorage.removeItem(K_COMO) } catch { /* sin almacenamiento */ }
+}
 interface Respuesta { data?: unknown; error?: string }
 interface EnCola { p: Peticion; ok: (v: any) => void; falla: (e: Error) => void }
 
@@ -45,14 +56,14 @@ async function vaciar() {
 /** Llama a una función del servidor. `solo` la manda aparte (archivos grandes). */
 export function llamar<T = any>(fn: string, args?: unknown, solo = false): Promise<T> {
   if (solo) {
-    return enviar([{ fn, args }]).then(([r]) => {
+    return enviar([{ fn, args, como }]).then(([r]) => {
       if (!r) throw new Error("Sin respuesta del servidor")
       if (r.error != null) throw new Error(r.error)
       return r.data as T
     })
   }
   return new Promise<T>((ok, falla) => {
-    cola.push({ p: { fn, args }, ok, falla })
+    cola.push({ p: { fn, args, como }, ok, falla })
     if (!reloj) reloj = setTimeout(vaciar, 10)
   })
 }

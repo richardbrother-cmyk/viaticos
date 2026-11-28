@@ -3,7 +3,7 @@
 import { despachar, type Peticion, type Respuesta } from "../../server/core/actions"
 import { MemoryStore, datosDemo, plataformaDemo, type Correo } from "../../server/mock/memory"
 
-const K_DB = "viaticos-demo-db-v1", K_USUARIO = "viaticos-demo-usuario"
+const K_DB = "viaticos-demo-db-v2", K_USUARIO = "viaticos-demo-usuario"
 
 function leer(): Record<string, any[]> {
   try { const g = localStorage.getItem(K_DB); if (g) return JSON.parse(g) } catch { /* se regeneran */ }
@@ -13,7 +13,7 @@ const store = new MemoryStore(leer(), () => { try { localStorage.setItem(K_DB, J
 export const correosDemo: Correo[] = []
 const archivos: Record<string, { mime: string; base64: string; nombre: string }> = {}
 
-export const usuariosDemo = () => store.rows("usuarios").filter(u => u.activo !== false).map(u => ({ correo: u.correo as string, nombre: u.nombre as string, rol: u.rol as string }))
+export const usuariosDemo = () => store.rows("usuarios").filter(u => u.activo !== false && u.correo).map(u => ({ correo: u.correo as string, nombre: u.nombre as string, rol: u.rol as string }))
 export const usuarioDemo = () => localStorage.getItem(K_USUARIO) || "usuario@demo.test"
 export function cambiarUsuarioDemo(correo: string) { localStorage.setItem(K_USUARIO, correo); location.hash = "#/dashboard"; location.reload() }
 export function reiniciarDemo() { localStorage.removeItem(K_DB); location.reload() }

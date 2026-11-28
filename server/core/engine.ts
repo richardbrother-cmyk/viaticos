@@ -29,15 +29,43 @@ const RLS = (t: string) => new ErrorApp(`No tienes permiso para esta operación 
 
 // ── Contexto: quién llama y ayudas para las reglas ───────────────────────────
 export class Ctx {
+  /** Quien entró con su cuenta de Google. */
+  real: Row | null = null
+  /**
+   * A nombre de quién se trabaja. Normalmente es la misma persona; cambia cuando alguien
+   * captura los viáticos de un usuario sin correo que tiene asignado (ver actuarComo).
+   * Todas las reglas de acceso se evalúan contra esta identidad.
+   */
   yo: Row | null = null
   private cache: Record<string, Map<string, Row>> = {}
 
   constructor(public p: Platform) {
     const correo = (p.email() || "").trim().toLowerCase()
     if (correo) {
-      this.yo = p.store.rows("usuarios").find(u =>
+      this.real = p.store.rows("usuarios").find(u =>
         String(u.correo || "").trim().toLowerCase() === correo && u.activo !== false) || null
     }
+    this.yo = this.real
+  }
+
+  /**
+   * Pasa a trabajar a nombre de un usuario administrado, o vuelve a la cuenta propia.
+   * Solo se puede con usuarios activos, sin correo, que tengan a quien entró como administrador.
+   */
+  actuarComo(id?: string | null) {
+    this.yo = this.real
+    if (!id || !this.real || id === this.real.id) return
+    const u = this.porId("usuarios").get(String(id))
+    if (!u || u.activo === false || u.correo || u.administrado_por !== this.real.id)
+      throw new ErrorApp("No administras los viáticos de esa persona", "403")
+    this.yo = u
+  }
+  get realId(): string { return this.real?.id || "" }
+  get delegado(): boolean { return !!this.real && !!this.yo && this.yo.id !== this.real.id }
+  /** Usuarios sin correo cuyos viáticos captura quien entró. */
+  administrados(): Row[] {
+    if (!this.real) return []
+    return this.store.rows("usuarios").filter(u => u.administrado_por === this.realId && u.activo !== false && !u.correo)
   }
   get store(): Store { return this.p.store }
   get uid(): string { return this.yo?.id || "" }
@@ -99,6 +127,12 @@ const Reglas = {
     if (t === "usuarios") {
       if (!c.esAdmin) return "omitir"
       if (despues.id !== antes.id) return false
+      // Solo se administra a quien no tiene correo, y lo administra alguien que sí entra a la app
+      if (despues.administrado_por) {
+        const adm = c.porId("usuarios").get(String(despues.administrado_por))
+        if (despues.correo || despues.administrado_por === despues.id || !adm || !adm.correo || adm.activo === false) return false
+        if (despues.rol !== "usuario") return false
+      }
       // demo no puede convertir a nadie en admin ni tocar a los admin
       return c.rol === "admin" || (despues.rol !== "admin" && antes.rol !== "admin")
     }
@@ -106,6 +140,10 @@ const Reglas = {
       const privilegiado = ["admin", "demo", "tesoreria"].includes(c.rol) || c.esMiEquipo(antes.usuario_id)
       if (!privilegiado && antes.usuario_id !== c.uid) return "omitir"
       if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false
+      // Quien captura los viáticos de alguien no puede autorizarlos ni validarlos
+      const dueno = c.porId("usuarios").get(String(antes.usuario_id))
+      if (despues.status !== antes.status && ["autorizado", "validado"].includes(despues.status)
+        && dueno?.administrado_por && dueno.administrado_por === c.realId) return false
       // El solicitante no puede aprobarse a sí mismo: los estados de aprobación
       // solo los ponen gerente, administración o tesorería.
       if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false
@@ -297,7 +335,19 @@ function insertar(c: Ctx, tabla: string, valores: Row[]): Row[] {
   const pk = SCHEMA[tabla].pk
   const nuevas = valores.map(v => {
     const r = conDefaults(c, tabla, v)
-    if (tabla === "bitacora") r.usuario_id = c.uid // la bitácora siempre queda a nombre de quien actúa
+    if (tabla === "bitacora") {
+      r.usuario_id = c.uid // la bitácora siempre queda a nombre de quien actúa…
+      if (c.delegado) r.detalle = `${r.detalle || ""} · capturado por ${c.real!.nombre}`.replace(/^ · /, "") // …y dice quién lo capturó
+    }
+    if (tabla === "solicitudes") r.capturado_por = c.delegado ? c.realId : null
+    if (tabla === "notificaciones") {
+      // Quien no tiene correo no entra a la app: sus avisos los recibe quien administra sus viáticos
+      const dest = c.porId("usuarios").get(String(r.usuario_id))
+      if (dest && !dest.correo && dest.administrado_por) {
+        r.titulo = `${dest.nombre}: ${r.titulo || ""}`
+        r.usuario_id = dest.administrado_por
+      }
+    }
     if (r[pk] === null || r[pk] === undefined || r[pk] === "") throw new ErrorApp(`Falta "${pk}" en ${tabla}`, "23502")
     if (!Reglas.insertar(c, tabla, r)) throw RLS(tabla)
     return r

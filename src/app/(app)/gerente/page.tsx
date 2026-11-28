@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN, fmtFecha } from "@/lib/format"
 import { notifyUsers } from "@/lib/notify"
+import { sesion } from "@/lib/sesion"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { CheckCircle2, Check, RefreshCw, RotateCcw, Inbox, Banknote, Clock } from "lucide-react"
@@ -37,7 +38,7 @@ export default function GerenteBandejaPage() {
     setRol(userRol)
 
     // Load all users map for name lookup
-    const { data: usrData } = await sb.from("usuarios").select("id, nombre, iniciales, rol")
+    const { data: usrData } = await sb.from("usuarios").select("id, nombre, iniciales, rol, administrado_por")
     const usrMap: Record<string,any> = {}
     ;(usrData||[]).forEach((u:any) => { usrMap[u.id] = u })
     setUsuarios(usrMap)
@@ -72,9 +73,11 @@ export default function GerenteBandejaPage() {
     const sb = createClient()
     const s = solicitudes.find(x => x.id === id)
     if (!s) return
-    await sb.from("solicitudes")
+    const { error } = await sb.from("solicitudes")
       .update({ status: "autorizado", ...(s.tipo === "anticipo" ? { saldo_pendiente: s.monto } : {}) })
       .eq("id", id)
+    // El servidor la rechaza, por ejemplo, si quien autoriza es quien capturó la solicitud
+    if (error) { setProcesando(null); await loadPendientes(); return }
     await sb.from("bitacora").insert({
       solicitud_id: id, accion: "autorizado", usuario_id: userId,
       detalle: "Aprobado por gerente", ts: new Date().toISOString(),
@@ -255,11 +258,17 @@ export default function GerenteBandejaPage() {
                         onClick={()=>setRechazandoId(s.id)}>
                         Rechazar
                       </button>
+{u?.administrado_por && u.administrado_por === sesion()?.real?.id ? (
+                        <span style={{fontSize:12,color:"var(--text-3)",maxWidth:170,textAlign:"left",lineHeight:1.35}}>
+                          Tú capturas sus viáticos: debe autorizarla otra persona
+                        </span>
+                      ) : (
                       <button className="btn sm primary"
                         disabled={procesando===s.id}
                         onClick={()=>aprobar(s.id)}>
                         {procesando===s.id?"…":<><Check size={14} strokeWidth={2}/> Aprobar</>}
                       </button>
+                      )}
                     </div>
                   </div>
                 </div>

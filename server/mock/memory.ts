@@ -57,6 +57,8 @@ export function datosDemo(): Record<string, Row[]> {
       u("usuario", "Úrsula Usuario", "usuario", { gerente_id: "gerente", clabe: "012180001234567895", banco: "BBVA" }),
       u("colaborador", "Carlos Colaborador", "usuario", { gerente_id: "gerente", centro_id: "CB-200", division: "4106", clabe: "002180700123456784", banco: "Banamex" }),
       u("tesoreria", "Teresa Tesorería", "tesoreria"),
+      // Sin correo: sus viáticos los captura Teresa
+      u("oscar", "Óscar López", "usuario", { correo: null, gerente_id: "gerente", administrado_por: "tesoreria", centro_id: "CB-200", clabe: "014180655012345678", banco: "Santander" }),
       u("contador", "Conrado Contador", "contador"),
     ],
     solicitudes: [

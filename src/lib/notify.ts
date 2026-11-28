@@ -2,6 +2,7 @@
 // notificación push; aquí el servidor manda un correo con el enlace a la pantalla.
 import { enviarAvisos } from "@/lib/api"
 import { createClient } from "@/lib/supabase/client"
+import { sesion } from "@/lib/sesion"
 
 export async function notifyUsers(userIds: string[], title: string, body: string, path = "/dashboard") {
   if (!userIds.length) return
@@ -37,10 +38,13 @@ export async function avisarPendiente(userIds: string[], title: string, body: st
  */
 export async function quienAutoriza(gerenteId: string | null | undefined, solicitanteId: string): Promise<string[]> {
   const sb = createClient()
+  // Si quien captura es además el gerente de la persona, no puede autorizarle: pasa a administración
+  const quienCaptura = sesion()?.real?.id
+  if (gerenteId === quienCaptura && quienCaptura !== solicitanteId) gerenteId = null
   if (gerenteId) {
     const { data: g } = await sb.from("usuarios").select("id, activo").eq("id", gerenteId).maybeSingle()
     if (g && g.activo !== false) return [g.id]
   }
   const { data: admins } = await sb.from("usuarios").select("id").eq("rol", "admin").eq("activo", true)
-  return (admins || []).map((a: any) => a.id).filter((id: string) => id !== solicitanteId)
+  return (admins || []).map((a: any) => a.id).filter((id: string) => id !== solicitanteId && id !== quienCaptura)
 }

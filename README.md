@@ -73,6 +73,16 @@ Para publicar una actualización sin que cambie la URL: `npm run push` y luego I
 - La bitácora queda siempre a nombre de quien hizo la acción y no se puede editar desde la app.
 - Las escrituras toman un candado para que dos personas no pisen la misma fila al mismo tiempo.
 
+## Personas sin correo de la empresa
+
+Quien no tiene cuenta de Google de la organización no puede entrar a la app, pero sí puede tener viáticos: otra persona los captura a su nombre.
+
+- En Administración → Usuarios → Nuevo usuario se marca "No tiene correo de la empresa" y se elige quién administra sus viáticos. Esa persona debe tener correo. El usuario sin correo siempre tiene rol `usuario`, con su propio centro, gerente, banco y CLABE.
+- Quien administra ve en el menú el selector **Capturar a nombre de**. Al elegir a la persona, trabaja como ella: pide anticipos, sube comprobaciones y ve solo lo de esa persona. Una franja lo recuerda en todas las pantallas.
+- Las solicitudes quedan a nombre del usuario sin correo (reportes, pólizas, pago a su CLABE, regla del anticipo sin comprobar). La columna `capturado_por` y la bitácora registran quién las capturó.
+- Quien captura **no puede autorizar ni validar** esas solicitudes, aunque sea su gerente o administrador: las autoriza otra persona. Si quien captura es además el gerente, el aviso de autorización va a administración.
+- Los avisos dirigidos al usuario sin correo le llegan a quien lo administra, por correo y en Notificaciones, con el nombre de la persona al inicio.
+
 ## La base de datos en Sheets
 
 Una hoja por tabla: `usuarios`, `centros`, `divisiones`, `cuentas_contables`, `limites_gasto`, `ajustes`, `solicitudes`, `solicitud_items`, `comprobantes_cfdi`, `notificaciones`, `bitacora` y `archivos`. La fila 1 son los nombres de las columnas (no los cambies) y todas las celdas tienen formato de texto, para que no se pierdan ceros a la izquierda ni los 18 dígitos de una CLABE. Los catálogos se pueden cargar pegando filas directamente en la hoja. El esquema está en `server/core/schema.ts`.

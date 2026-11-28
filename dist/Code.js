@@ -45,6 +45,7 @@ var App = (() => {
         banco: "s",
         activo: "b",
         notif_correo: "b",
+        administrado_por: "s",
         suplente_id: "s",
         suplente_desde: "s",
         suplente_hasta: "s",
@@ -93,6 +94,7 @@ var App = (() => {
         comprobantes: "n",
         centro_id: "s",
         division: "s",
+        capturado_por: "s",
         fecha: "s",
         created_at: "s"
       },
@@ -230,12 +232,43 @@ var App = (() => {
   var Ctx = class {
     constructor(p) {
       this.p = p;
+      /** Quien entró con su cuenta de Google. */
+      this.real = null;
+      /**
+       * A nombre de quién se trabaja. Normalmente es la misma persona; cambia cuando alguien
+       * captura los viáticos de un usuario sin correo que tiene asignado (ver actuarComo).
+       * Todas las reglas de acceso se evalúan contra esta identidad.
+       */
       this.yo = null;
       this.cache = {};
       const correo = (p.email() || "").trim().toLowerCase();
       if (correo) {
-        this.yo = p.store.rows("usuarios").find((u) => String(u.correo || "").trim().toLowerCase() === correo && u.activo !== false) || null;
+        this.real = p.store.rows("usuarios").find((u) => String(u.correo || "").trim().toLowerCase() === correo && u.activo !== false) || null;
       }
+      this.yo = this.real;
+    }
+    /**
+     * Pasa a trabajar a nombre de un usuario administrado, o vuelve a la cuenta propia.
+     * Solo se puede con usuarios activos, sin correo, que tengan a quien entró como administrador.
+     */
+    actuarComo(id) {
+      this.yo = this.real;
+      if (!id || !this.real || id === this.real.id) return;
+      const u = this.porId("usuarios").get(String(id));
+      if (!u || u.activo === false || u.correo || u.administrado_por !== this.real.id)
+        throw new ErrorApp("No administras los vi\xE1ticos de esa persona", "403");
+      this.yo = u;
+    }
+    get realId() {
+      return this.real?.id || "";
+    }
+    get delegado() {
+      return !!this.real && !!this.yo && this.yo.id !== this.real.id;
+    }
+    /** Usuarios sin correo cuyos viáticos captura quien entró. */
+    administrados() {
+      if (!this.real) return [];
+      return this.store.rows("usuarios").filter((u) => u.administrado_por === this.realId && u.activo !== false && !u.correo);
     }
     get store() {
       return this.p.store;
@@ -304,12 +337,19 @@ var App = (() => {
       if (t === "usuarios") {
         if (!c.esAdmin) return "omitir";
         if (despues.id !== antes.id) return false;
+        if (despues.administrado_por) {
+          const adm = c.porId("usuarios").get(String(despues.administrado_por));
+          if (despues.correo || despues.administrado_por === despues.id || !adm || !adm.correo || adm.activo === false) return false;
+          if (despues.rol !== "usuario") return false;
+        }
         return c.rol === "admin" || despues.rol !== "admin" && antes.rol !== "admin";
       }
       if (t === "solicitudes") {
         const privilegiado = ["admin", "demo", "tesoreria"].includes(c.rol) || c.esMiEquipo(antes.usuario_id);
         if (!privilegiado && antes.usuario_id !== c.uid) return "omitir";
         if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false;
+        const dueno = c.porId("usuarios").get(String(antes.usuario_id));
+        if (despues.status !== antes.status && ["autorizado", "validado"].includes(despues.status) && dueno?.administrado_por && dueno.administrado_por === c.realId) return false;
         if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false;
         return true;
       }
@@ -511,7 +551,18 @@ var App = (() => {
     const pk = SCHEMA[tabla].pk;
     const nuevas = valores.map((v) => {
       const r = conDefaults(c, tabla, v);
-      if (tabla === "bitacora") r.usuario_id = c.uid;
+      if (tabla === "bitacora") {
+        r.usuario_id = c.uid;
+        if (c.delegado) r.detalle = `${r.detalle || ""} \xB7 capturado por ${c.real.nombre}`.replace(/^ · /, "");
+      }
+      if (tabla === "solicitudes") r.capturado_por = c.delegado ? c.realId : null;
+      if (tabla === "notificaciones") {
+        const dest = c.porId("usuarios").get(String(r.usuario_id));
+        if (dest && !dest.correo && dest.administrado_por) {
+          r.titulo = `${dest.nombre}: ${r.titulo || ""}`;
+          r.usuario_id = dest.administrado_por;
+        }
+      }
       if (r[pk] === null || r[pk] === void 0 || r[pk] === "") throw new ErrorApp(`Falta "${pk}" en ${tabla}`, "23502");
       if (!Reglas.insertar(c, tabla, r)) throw RLS(tabla);
       return r;
@@ -644,7 +695,15 @@ var App = (() => {
       };
     }
     const centro = c.yo.centro_id ? c.porId("centros").get(String(c.yo.centro_id)) || null : null;
-    return { email, usuario: { ...c.yo, centro }, appUrl: c.p.appUrl() };
+    const mini = (u) => ({ id: u.id, nombre: u.nombre, iniciales: u.iniciales });
+    return {
+      email,
+      usuario: { ...c.yo, centro },
+      appUrl: c.p.appUrl(),
+      // Quién entró realmente y a nombre de quién más puede capturar
+      real: mini(c.real),
+      administrados: c.administrados().map(mini)
+    };
   }
   function adminUsuarios(c, a) {
     exigir(c);
@@ -654,19 +713,28 @@ var App = (() => {
     if (a.accion === "createUser") {
       const nombre = String(body.nombre ?? body.name ?? "").trim();
       const correo = String(body.correo ?? body.email ?? "").trim().toLowerCase();
-      const rol = String(body.rol ?? body.role ?? "");
-      if (!nombre || !correo || !rol) throw new ErrorAccion("Faltan campos requeridos: nombre, correo y rol");
+      const administrado_por = body.administrado_por ? String(body.administrado_por) : null;
+      const rol = administrado_por ? "usuario" : String(body.rol ?? body.role ?? "");
+      if (!nombre || !rol) throw new ErrorAccion("Faltan campos requeridos: nombre y rol");
       if (!ROLES.includes(rol)) throw new ErrorAccion("Rol inv\xE1lido");
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new ErrorAccion("El correo no es v\xE1lido");
       if (c.rol === "demo" && rol !== "usuario") throw new ErrorAccion("Modo demo: solo puedes crear usuarios con rol usuario");
-      if (usuarios.some((u) => String(u.correo || "").toLowerCase() === correo)) throw new ErrorAccion("Ya existe un usuario con ese correo");
+      if (administrado_por) {
+        if (correo) throw new ErrorAccion("Un usuario administrado por otra persona no lleva correo");
+        const adm = usuarios.find((u) => u.id === administrado_por);
+        if (!adm || adm.activo === false || !adm.correo) throw new ErrorAccion("Quien administra debe ser un usuario activo con correo");
+      } else {
+        if (!correo) throw new ErrorAccion("Falta el correo. Si la persona no tiene, indica qui\xE9n administra sus vi\xE1ticos");
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new ErrorAccion("El correo no es v\xE1lido");
+        if (usuarios.some((u) => String(u.correo || "").toLowerCase() === correo)) throw new ErrorAccion("Ya existe un usuario con ese correo");
+      }
       const id = c.p.uuid();
       c.store.insert("usuarios", [{
         id,
         nombre,
         iniciales: iniciales(nombre),
-        correo,
+        correo: correo || null,
         rol,
+        administrado_por,
         centro_id: body.centro_id ?? body.centro ?? null,
         gerente_id: body.gerente_id ?? body.gerente ?? null,
         division: body.division ?? null,
@@ -687,6 +755,8 @@ var App = (() => {
       const idx = usuarios.findIndex((u) => u.id === body.userId);
       if (idx < 0) throw new ErrorAccion("Usuario no encontrado");
       if (usuarios[idx].id === c.uid) throw new ErrorAccion("No puedes eliminar tu propia cuenta");
+      if (usuarios.some((u) => u.administrado_por === body.userId && u.activo !== false))
+        throw new ErrorAccion("Esta persona administra los vi\xE1ticos de otros usuarios: reas\xEDgnalos antes de eliminarla");
       if (c.store.rows("solicitudes").some((s) => s.usuario_id === body.userId))
         throw new ErrorAccion("El usuario tiene solicitudes registradas: desact\xEDvalo en lugar de eliminarlo");
       c.store.remove("usuarios", [idx]);
@@ -699,8 +769,8 @@ var App = (() => {
   }
   function preferenciaCorreo(c, a) {
     exigir(c);
-    const idx = c.store.rows("usuarios").findIndex((u) => u.id === c.uid);
-    c.store.update("usuarios", [{ idx, fila: { ...c.yo, notif_correo: !!a.activo } }]);
+    const idx = c.store.rows("usuarios").findIndex((u) => u.id === c.realId);
+    c.store.update("usuarios", [{ idx, fila: { ...c.store.rows("usuarios")[idx], notif_correo: !!a.activo } }]);
     c.invalidar("usuarios");
     return { ok: true, activo: !!a.activo };
   }
@@ -751,10 +821,14 @@ var App = (() => {
     if (!ids.length || !titulo) return { ok: true, enviados: 0 };
     const ruta = /^\/[\w\-./?=&%]*$/.test(a.path || "") ? a.path : "/dashboard";
     const enlace = `${c.p.appUrl()}?p=${encodeURIComponent(ruta)}`;
-    const destinatarios = ids.map((id) => c.porId("usuarios").get(String(id))).filter((u) => !!u && u.activo !== false && u.notif_correo !== false && !!u.correo);
+    const destinatarios = ids.map((id) => c.porId("usuarios").get(String(id))).filter((u) => !!u && u.activo !== false).map((u) => {
+      if (u.correo || !u.administrado_por) return { u, por: null };
+      return { u: c.porId("usuarios").get(String(u.administrado_por)), por: u };
+    }).filter((d) => !!d.u && d.u.activo !== false && d.u.notif_correo !== false && !!d.u.correo);
     let enviados = 0;
     const motivos = [];
-    for (const u of destinatarios) {
+    for (const { u, por } of destinatarios) {
+      const asunto = por ? `${por.nombre}: ${titulo}` : titulo;
       if (c.p.mailQuota() <= 0) {
         motivos.push("Se agot\xF3 la cuota diaria de correo de Google");
         break;
@@ -762,8 +836,8 @@ var App = (() => {
       try {
         c.p.sendMail({
           to: u.correo,
-          subject: `Vi\xE1ticos Zapata \xB7 ${titulo}`,
-          text: `${titulo}
+          subject: `Vi\xE1ticos Zapata \xB7 ${asunto}`,
+          text: `${asunto}
 
 ${cuerpo}
 
@@ -771,7 +845,7 @@ Abrir en la app: ${enlace}
 
 Enviado por ${c.yo.nombre}.`,
           html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1d1d1f">
-<h2 style="font-size:18px;margin:0 0 12px">${esc(titulo)}</h2>
+<h2 style="font-size:18px;margin:0 0 12px">${esc(asunto)}</h2>
 <p style="font-size:14px;line-height:1.5;margin:0 0 20px">${esc(cuerpo)}</p>
 <p style="margin:0 0 24px"><a href="${esc(enlace)}" style="background:#0b8f78;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:bold">Abrir en la app</a></p>
 <p style="font-size:12px;color:#6e6e73;margin:0">Aviso autom\xE1tico del sistema de vi\xE1ticos, generado por una acci\xF3n de ${esc(c.yo.nombre)}. Puedes desactivar estos correos en Mi perfil.</p>
@@ -857,12 +931,17 @@ Enviado por ${c.yo.nombre}.`,
     }
     return reqs.map((r) => {
       try {
+        try {
+          c.actuarComo(r.como);
+        } catch (e) {
+          if (r.fn !== "boot") throw e;
+        }
         if (r.fn === "q") return { data: ejecutar(c, r.args) };
         const f = ACCIONES[r.fn];
         if (!f) return { error: `Funci\xF3n desconocida: ${r.fn}` };
         return { data: f(c, r.args || {}) };
       } catch (e) {
-        if (!(e instanceof ErrorAccion)) p.log("Error en", r.fn, e && e.stack || e);
+        if (!(e instanceof ErrorAccion) && e?.code !== "403") p.log("Error en", r.fn, e && e.stack || e);
         return { error: e?.message || String(e) };
       }
     });

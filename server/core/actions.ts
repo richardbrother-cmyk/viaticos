@@ -29,7 +29,12 @@ function boot(c: Ctx) {
     }
   }
   const centro = c.yo.centro_id ? c.porId("centros").get(String(c.yo.centro_id)) || null : null
-  return { email, usuario: { ...c.yo, centro }, appUrl: c.p.appUrl() }
+  const mini = (u: Row) => ({ id: u.id, nombre: u.nombre, iniciales: u.iniciales })
+  return {
+    email, usuario: { ...c.yo, centro }, appUrl: c.p.appUrl(),
+    // Quién entró realmente y a nombre de quién más puede capturar
+    real: mini(c.real!), administrados: c.administrados().map(mini),
+  }
 }
 
 // ── Usuarios ─────────────────────────────────────────────────────────────────
@@ -42,15 +47,24 @@ function adminUsuarios(c: Ctx, a: { accion: string; body: Row }) {
   if (a.accion === "createUser") {
     const nombre = String(body.nombre ?? body.name ?? "").trim()
     const correo = String(body.correo ?? body.email ?? "").trim().toLowerCase()
-    const rol = String(body.rol ?? body.role ?? "")
-    if (!nombre || !correo || !rol) throw new ErrorAccion("Faltan campos requeridos: nombre, correo y rol")
+    const administrado_por = body.administrado_por ? String(body.administrado_por) : null
+    // Sin correo solo se puede dar de alta a alguien cuyos viáticos captura otra persona
+    const rol = administrado_por ? "usuario" : String(body.rol ?? body.role ?? "")
+    if (!nombre || !rol) throw new ErrorAccion("Faltan campos requeridos: nombre y rol")
     if (!ROLES.includes(rol)) throw new ErrorAccion("Rol inválido")
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new ErrorAccion("El correo no es válido")
     if (c.rol === "demo" && rol !== "usuario") throw new ErrorAccion("Modo demo: solo puedes crear usuarios con rol usuario")
-    if (usuarios.some(u => String(u.correo || "").toLowerCase() === correo)) throw new ErrorAccion("Ya existe un usuario con ese correo")
+    if (administrado_por) {
+      if (correo) throw new ErrorAccion("Un usuario administrado por otra persona no lleva correo")
+      const adm = usuarios.find(u => u.id === administrado_por)
+      if (!adm || adm.activo === false || !adm.correo) throw new ErrorAccion("Quien administra debe ser un usuario activo con correo")
+    } else {
+      if (!correo) throw new ErrorAccion("Falta el correo. Si la persona no tiene, indica quién administra sus viáticos")
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new ErrorAccion("El correo no es válido")
+      if (usuarios.some(u => String(u.correo || "").toLowerCase() === correo)) throw new ErrorAccion("Ya existe un usuario con ese correo")
+    }
     const id = c.p.uuid()
     c.store.insert("usuarios", [{
-      id, nombre, iniciales: iniciales(nombre), correo, rol,
+      id, nombre, iniciales: iniciales(nombre), correo: correo || null, rol, administrado_por,
       centro_id: body.centro_id ?? body.centro ?? null,
       gerente_id: body.gerente_id ?? body.gerente ?? null,
       division: body.division ?? null,
@@ -67,6 +81,8 @@ function adminUsuarios(c: Ctx, a: { accion: string; body: Row }) {
     const idx = usuarios.findIndex(u => u.id === body.userId)
     if (idx < 0) throw new ErrorAccion("Usuario no encontrado")
     if (usuarios[idx].id === c.uid) throw new ErrorAccion("No puedes eliminar tu propia cuenta")
+    if (usuarios.some(u => u.administrado_por === body.userId && u.activo !== false))
+      throw new ErrorAccion("Esta persona administra los viáticos de otros usuarios: reasígnalos antes de eliminarla")
     if (c.store.rows("solicitudes").some(s => s.usuario_id === body.userId))
       throw new ErrorAccion("El usuario tiene solicitudes registradas: desactívalo en lugar de eliminarlo")
     c.store.remove("usuarios", [idx])
@@ -82,8 +98,9 @@ function adminUsuarios(c: Ctx, a: { accion: string; body: Row }) {
 /** Cada quien decide si recibe los avisos por correo. */
 function preferenciaCorreo(c: Ctx, a: { activo: boolean }) {
   exigir(c)
-  const idx = c.store.rows("usuarios").findIndex(u => u.id === c.uid)
-  c.store.update("usuarios", [{ idx, fila: { ...c.yo!, notif_correo: !!a.activo } }])
+  // Siempre es la preferencia de quien entró, aunque esté capturando a nombre de otra persona
+  const idx = c.store.rows("usuarios").findIndex(u => u.id === c.realId)
+  c.store.update("usuarios", [{ idx, fila: { ...c.store.rows("usuarios")[idx], notif_correo: !!a.activo } }])
   c.invalidar("usuarios")
   return { ok: true, activo: !!a.activo }
 }
@@ -147,19 +164,26 @@ function avisar(c: Ctx, a: { userIds: string[]; title: string; body: string; pat
   if (!ids.length || !titulo) return { ok: true, enviados: 0 }
   const ruta = /^\/[\w\-./?=&%]*$/.test(a.path || "") ? a.path! : "/dashboard"
   const enlace = `${c.p.appUrl()}?p=${encodeURIComponent(ruta)}`
+  // A quien no tiene correo se le avisa a través de quien administra sus viáticos
   const destinatarios = ids.map(id => c.porId("usuarios").get(String(id)))
-    .filter((u): u is Row => !!u && u.activo !== false && u.notif_correo !== false && !!u.correo)
+    .filter((u): u is Row => !!u && u.activo !== false)
+    .map(u => {
+      if (u.correo || !u.administrado_por) return { u, por: null as Row | null }
+      return { u: c.porId("usuarios").get(String(u.administrado_por)) as Row, por: u }
+    })
+    .filter(d => !!d.u && d.u.activo !== false && d.u.notif_correo !== false && !!d.u.correo)
   let enviados = 0
   const motivos: string[] = []
-  for (const u of destinatarios) {
+  for (const { u, por } of destinatarios) {
+    const asunto = por ? `${por.nombre}: ${titulo}` : titulo
     if (c.p.mailQuota() <= 0) { motivos.push("Se agotó la cuota diaria de correo de Google"); break }
     try {
       c.p.sendMail({
         to: u.correo,
-        subject: `Viáticos Zapata · ${titulo}`,
-        text: `${titulo}\n\n${cuerpo}\n\nAbrir en la app: ${enlace}\n\nEnviado por ${c.yo!.nombre}.`,
+        subject: `Viáticos Zapata · ${asunto}`,
+        text: `${asunto}\n\n${cuerpo}\n\nAbrir en la app: ${enlace}\n\nEnviado por ${c.yo!.nombre}.`,
         html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1d1d1f">
-<h2 style="font-size:18px;margin:0 0 12px">${esc(titulo)}</h2>
+<h2 style="font-size:18px;margin:0 0 12px">${esc(asunto)}</h2>
 <p style="font-size:14px;line-height:1.5;margin:0 0 20px">${esc(cuerpo)}</p>
 <p style="margin:0 0 24px"><a href="${esc(enlace)}" style="background:#0b8f78;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:bold">Abrir en la app</a></p>
 <p style="font-size:12px;color:#6e6e73;margin:0">Aviso automático del sistema de viáticos, generado por una acción de ${esc(c.yo!.nombre)}. Puedes desactivar estos correos en Mi perfil.</p>
@@ -224,7 +248,8 @@ function validarSat(c: Ctx, a: { cfdis: CfdiInput[] }) {
 }
 
 // ── Despachador ──────────────────────────────────────────────────────────────
-export interface Peticion { fn: string; args?: any }
+/** `como`: id del usuario administrado a nombre de quien se hace la petición (opcional). */
+export interface Peticion { fn: string; args?: any; como?: string | null }
 export interface Respuesta { data?: any; error?: string }
 
 const ACCIONES: Record<string, (c: Ctx, a: any) => any> = {
@@ -245,12 +270,14 @@ export function despachar(p: Platform, reqs: Peticion[]): Respuesta[] {
   }
   return reqs.map(r => {
     try {
+      // Al arrancar se tolera un "como" que ya no es válido: simplemente se entra con la cuenta propia
+      try { c.actuarComo(r.como) } catch (e) { if (r.fn !== "boot") throw e }
       if (r.fn === "q") return { data: ejecutar(c, r.args) }
       const f = ACCIONES[r.fn]
       if (!f) return { error: `Función desconocida: ${r.fn}` }
       return { data: f(c, r.args || {}) }
     } catch (e: any) {
-      if (!(e instanceof ErrorAccion)) p.log("Error en", r.fn, e && e.stack || e)
+      if (!(e instanceof ErrorAccion) && e?.code !== "403") p.log("Error en", r.fn, e && e.stack || e)
       return { error: e?.message || String(e) }
     }
   })

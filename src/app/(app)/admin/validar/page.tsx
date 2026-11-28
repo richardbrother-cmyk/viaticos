@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client"
 import { fmtMXN, fmtFecha } from "@/lib/format"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { notifyUsers, avisarPendiente } from "@/lib/notify"
+import { sesion } from "@/lib/sesion"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { CheckCircle2, Check, RefreshCw, Inbox, Banknote, Clock } from "lucide-react"
 import { StatCards } from "@/components/ui/StatCards"
@@ -33,7 +34,7 @@ export default function AdminValidarPage() {
         .select("id,tipo,concepto,monto,fecha,status,usuario_id,saldo_pendiente")
         .eq("status","autorizado")
         .order("fecha",{ascending:true}),
-      sb.from("usuarios").select("id,nombre,iniciales,rol,gerente_id"),
+      sb.from("usuarios").select("id,nombre,iniciales,rol,gerente_id,administrado_por"),
     ])
     const map: Record<string,any> = {}
     ;(usrRes.data||[]).forEach((u:any)=>{ map[u.id]=u })
@@ -53,9 +54,11 @@ export default function AdminValidarPage() {
     const sb = createClient()
     const s = solicitudes.find(x=>x.id===id)
     if (!s) return
-    await sb.from("solicitudes")
+    const { error } = await sb.from("solicitudes")
       .update({ status:"validado", ...(s.tipo==="anticipo"?{saldo_pendiente:s.monto}:{}) })
       .eq("id",id)
+    // El servidor la rechaza, por ejemplo, si quien valida es quien capturó la solicitud
+    if (error) { setProcesando(null); await load(); return }
     await sb.from("bitacora").insert({
       solicitud_id:id, accion:"validado", usuario_id:userId,
       detalle:"Validado por administrador — listo para tesorería",
@@ -209,11 +212,17 @@ export default function AdminValidarPage() {
                         style={{color:"var(--danger)",borderColor:"var(--danger)"}}
                         disabled={procesando===s.id}
                         onClick={()=>setRechazandoId(s.id)}>Rechazar</button>
+{u?.administrado_por && u.administrado_por === sesion()?.real?.id ? (
+                        <span style={{fontSize:12,color:"var(--text-3)",maxWidth:170,textAlign:"left",lineHeight:1.35}}>
+                          Tú capturas sus viáticos: debe validarla otra persona
+                        </span>
+                      ) : (
                       <button className="btn sm primary"
                         disabled={procesando===s.id}
                         onClick={()=>validar(s.id)}>
                         {procesando===s.id?"…":<><Check size={14} strokeWidth={2}/> Validar</>}
                       </button>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -165,6 +165,78 @@ describe("regla: no se pide otro anticipo con uno pagado sin comprobar", () => {
   })
 })
 
+describe("usuarios sin correo administrados por otra persona", () => {
+  // En los datos de ejemplo, Teresa (tesorería) captura los viáticos de Óscar, que no tiene correo
+  const como_ = (fn: string, args: any, comoId?: string) => {
+    const [r] = despachar(plataformaDemo({ store, email: () => quien, correos, archivos }), [{ fn, args, como: comoId }])
+    if (r.error) throw new Error(r.error)
+    return r.data
+  }
+  const qComo = (comoId: string | undefined, c: any) => como_("q", { filters: [], ...c }, comoId)
+  const anticipo = (id: string) => ({ table: "solicitudes", op: "insert", values: { id, tipo: "anticipo", concepto: "Ruta foránea", monto: 900, status: "solicitado", usuario_id: "oscar", saldo_pendiente: 900 } })
+
+  it("quien no tiene correo no puede entrar; su administradora lo ve en su sesión", () => {
+    como("tesoreria")
+    const b = llamar("boot")
+    expect(b.real.id).toBe("tesoreria"); expect(b.usuario.id).toBe("tesoreria")
+    expect(b.administrados).toEqual([{ id: "oscar", nombre: "Óscar López", iniciales: "ÓL" }])
+    expect(como_("boot", {}, "oscar").usuario).toMatchObject({ id: "oscar", rol: "usuario" })
+    como("usuario"); expect(llamar("boot").administrados).toEqual([])
+  })
+  it("solo quien lo administra puede actuar a su nombre", () => {
+    como("usuario")
+    expect(() => qComo("oscar", { table: "solicitudes", op: "select" })).toThrow(/No administras/)
+    expect(como_("boot", {}, "oscar").usuario.id).toBe("usuario") // al arrancar se ignora y entra con su cuenta
+    como("tesoreria")
+    expect(() => qComo("gerente", { table: "solicitudes", op: "select" })).toThrow(/No administras/) // tiene correo: no es administrable
+  })
+  it("lo capturado queda a nombre del administrado, con registro de quién lo capturó", () => {
+    como("tesoreria")
+    expect(qComo("oscar", anticipo("ANT-OSC-1")).error).toBeNull()
+    expect(qComo(undefined, anticipo("ANT-OSC-2")).error).toBeTruthy() // sin actuar como él no puede crearle solicitudes
+    qComo("oscar", { table: "bitacora", op: "insert", values: { solicitud_id: "ANT-OSC-1", accion: "solicitado", detalle: "Anticipo creado" } })
+    expect(store.rows("solicitudes").find(s => s.id === "ANT-OSC-1")).toMatchObject({ usuario_id: "oscar", capturado_por: "tesoreria" })
+    expect(store.rows("bitacora").at(-1)).toMatchObject({ usuario_id: "oscar", detalle: "Anticipo creado · capturado por Teresa Tesorería" })
+    // actuando como él ve solo lo suyo, con rol de usuario
+    expect(qComo("oscar", { table: "solicitudes", op: "select", select: "id" }).data).toEqual([{ id: "ANT-OSC-1" }])
+    expect(() => como_("adminUsuarios", { accion: "createUser", body: {} }, "oscar")).toThrow(/No autorizado/)
+  })
+  it("quien captura no puede autorizar ni validar esas solicitudes, aunque su rol se lo permitiera", () => {
+    como("tesoreria"); qComo("oscar", anticipo("ANT-OSC-3"))
+    const poner = (status: string) => q({ table: "solicitudes", op: "update", values: { status }, filters: [eq("id", "ANT-OSC-3")], returning: true })
+    // la administradora pasa a ser además su gerente y administradora del sistema
+    const i = store.rows("usuarios").findIndex(u => u.id === "oscar")
+    store.update("usuarios", [{ idx: i, fila: { ...store.rows("usuarios")[i], gerente_id: "tesoreria" } }])
+    const j = store.rows("usuarios").findIndex(u => u.id === "tesoreria")
+    store.update("usuarios", [{ idx: j, fila: { ...store.rows("usuarios")[j], rol: "admin" } }])
+    expect(poner("autorizado").error).toBeTruthy()
+    expect(poner("validado").error).toBeTruthy()
+    como("admin") // otra persona sí
+    expect(poner("autorizado").data[0].status).toBe("autorizado")
+  })
+  it("sus avisos llegan a quien lo administra, en la app y por correo", () => {
+    como("gerente")
+    q({ table: "notificaciones", op: "insert", values: { usuario_id: "oscar", titulo: "Solicitud autorizada", cuerpo: "x", tipo: "aprobacion" } })
+    expect(store.rows("notificaciones").at(-1)).toMatchObject({ usuario_id: "tesoreria", titulo: "Óscar López: Solicitud autorizada" })
+    expect(llamar("avisar", { userIds: ["oscar"], title: "Pago liberado", body: "x" }).enviados).toBe(1)
+    expect(correos[0]).toMatchObject({ to: "tesoreria@demo.test", subject: "Viáticos Zapata · Óscar López: Pago liberado" })
+  })
+  it("alta: sin correo exige administrador con correo; no se repite correo ni se administra a quien sí tiene", () => {
+    como("admin")
+    const alta = (body: any) => llamar("adminUsuarios", { accion: "createUser", body })
+    expect(() => alta({ nombre: "Sin Nada", rol: "usuario" })).toThrow(/indica quién administra/)
+    expect(() => alta({ nombre: "Mal", rol: "usuario", administrado_por: "oscar" })).toThrow(/activo con correo/)
+    expect(() => alta({ nombre: "Mal", email: "x@demo.test", administrado_por: "usuario" })).toThrow(/no lleva correo/)
+    const { userId } = alta({ nombre: "Pedro Chofer", rol: "gerente", administrado_por: "usuario", centro: "CB-100" })
+    expect(store.rows("usuarios").find(u => u.id === userId)).toMatchObject({ correo: null, rol: "usuario", administrado_por: "usuario" })
+    expect(alta({ nombre: "Otro Chofer", administrado_por: "usuario" }).success).toBe(true) // varios sin correo no chocan entre sí
+    expect(() => llamar("adminUsuarios", { accion: "deleteUser", body: { userId: "tesoreria" } })).toThrow(/administra los viáticos/)
+    // editar: no se le puede poner administrador a quien tiene correo
+    expect(q({ table: "usuarios", op: "update", values: { administrado_por: "admin" }, filters: [eq("id", "usuario")] }).error).toBeTruthy()
+    expect(q({ table: "usuarios", op: "update", values: { administrado_por: "gerente" }, filters: [eq("id", "oscar")] }).error).toBeNull()
+  })
+})
+
 describe("acciones", () => {
   it("alta y baja de usuarios solo para administración", () => {
     expect(() => llamar("adminUsuarios", { accion: "createUser", body: { nombre: "N", email: "n@demo.test", rol: "usuario" } })).toThrow(/No autorizado/)

@@ -8,6 +8,7 @@ import { useTheme } from "@/contexts/ThemeContext"
 import { ConfirmProvider } from "@/components/ui/Confirm"
 import { BRAND } from "@/lib/brand"
 import { Avatar } from "@/components/ui/Avatar"
+import { SelectorIdentidad, AvisoDelegado } from "@/components/ui/Identidad"
 import type { LucideIcon } from "lucide-react"
 import {
   Home, LayoutDashboard, CheckCircle2, ShieldCheck, Banknote, HandCoins,
@@ -325,6 +326,7 @@ export function AppShell({ user, children }: Props) {
             </div>
           </div>
           {/* La sesión es la de la cuenta de Google: no hay cierre de sesión propio */}
+          <SelectorIdentidad compacto/>
           {user.correo && <div style={{ fontSize:11.5, color:"var(--text-3)", padding:"6px 10px 0", overflow:"hidden", textOverflow:"ellipsis" }} title="Cuenta de Google en uso">{user.correo}</div>}
         </div>
       </aside>
@@ -359,6 +361,7 @@ export function AppShell({ user, children }: Props) {
             <span><b>Modo demo.</b> Puedes explorar y crear registros; borrar y desactivar están bloqueados.</span>
           </div>
         )}
+        <AvisoDelegado/>
         <div key={pathname} className="page-enter" style={{ maxWidth: 1280, margin: "0 auto" }}>
           <UsuarioProvider usuario={user}><ConfirmProvider>{children}</ConfirmProvider></UsuarioProvider>
         </div>
@@ -452,6 +455,7 @@ export function AppShell({ user, children }: Props) {
               })
             })()}
 
+            <div style={{ marginTop:12 }}><SelectorIdentidad/></div>
             {user.correo && <div style={{ fontSize:12, color:"var(--text-3)", textAlign:"center", marginTop:12 }}>Cuenta de Google: {user.correo}</div>}
           </div>
         </div>

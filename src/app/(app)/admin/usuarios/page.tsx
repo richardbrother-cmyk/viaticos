@@ -37,7 +37,7 @@ export default function AdminUsuariosPage() {
   const [loading, setLoading] = useState(true)
   const [editando, setEditando] = useState<any|null>(null)
   const [creando, setCreando] = useState(false)
-  const [nuevoForm, setNuevoForm] = useState({ nombre:"", correo:"", rol:"usuario", centro_id:"", gerente_id:"", division:"4105" })
+  const [nuevoForm, setNuevoForm] = useState({ nombre:"", correo:"", rol:"usuario", centro_id:"", gerente_id:"", division:"4105", sinCorreo:false, administrado_por:"" })
   const [guardando, setGuardando] = useState(false)
   const [busqueda, setBusqueda] = useState("")
   const [toast, setToast] = useState<string|null>(null)
@@ -62,6 +62,7 @@ export default function AdminUsuariosPage() {
     const row = {
       nombre:editando.nombre, rol:editando.rol,
       centro_id:editando.centro_id||null, gerente_id:editando.gerente_id||null,
+      ...(!editando.correo ? { administrado_por: editando.administrado_por || null } : {}),
       division:editando.division||"4105", clabe:editando.clabe||null, banco:editando.banco||null,
       iniciales:editando.nombre.split(" ").map((p:string)=>p[0]).slice(0,2).join("").toUpperCase(),
     }
@@ -72,15 +73,16 @@ export default function AdminUsuariosPage() {
   }
 
   const crearUsuario = async () => {
-    const { nombre,correo,rol,centro_id,gerente_id,division } = nuevoForm
+    const { nombre,correo,rol,centro_id,gerente_id,division,sinCorreo,administrado_por } = nuevoForm
     if (!centro_id) { showToast("⚠ Debe asignar un Centro de beneficio al usuario"); return }
-    if (!nombre.trim() || !correo.trim()) { showToast("⚠ Nombre y correo son obligatorios"); return }
+    if (!nombre.trim()) { showToast("⚠ El nombre es obligatorio"); return }
+    if (sinCorreo ? !administrado_por : !correo.trim()) { showToast(sinCorreo ? "⚠ Elige quién administra sus viáticos" : "⚠ El correo es obligatorio"); return }
     setGuardando(true)
     try {
-      await callWorker("createUser", { nombre,email:correo,rol,centro:centro_id||null,gerente:gerente_id||null,division })
+      await callWorker("createUser", { nombre,email:sinCorreo?"":correo,rol:sinCorreo?"usuario":rol,administrado_por:sinCorreo?administrado_por:null,centro:centro_id||null,gerente:gerente_id||null,division })
       showToast("✓ Usuario creado")
       setCreando(false)
-      setNuevoForm({ nombre:"",correo:"",rol:"usuario",centro_id:"",gerente_id:"",division:"4105" })
+      setNuevoForm({ nombre:"",correo:"",rol:"usuario",centro_id:"",gerente_id:"",division:"4105",sinCorreo:false,administrado_por:"" })
       await load()
     } catch(e:any) { showToast("⚠ "+e.message) }
     setGuardando(false)
@@ -121,11 +123,24 @@ export default function AdminUsuariosPage() {
           <FormField label="Nombre completo">
             <input className="input" value={nuevoForm.nombre} onChange={e=>setNuevoForm({...nuevoForm,nombre:e.target.value})}/>
           </FormField>
-          <FormField label="Correo de Google de la organización">
-            <input className="input" type="email" placeholder="nombre@empresa.com" value={nuevoForm.correo} onChange={e=>setNuevoForm({...nuevoForm,correo:e.target.value})}/>
-          </FormField>
+          {nuevoForm.sinCorreo ? (
+            <FormField label="Quién administra sus viáticos *">
+              <select className="select" value={nuevoForm.administrado_por} onChange={e=>setNuevoForm({...nuevoForm,administrado_por:e.target.value})} style={{borderColor:!nuevoForm.administrado_por?"var(--danger)":"var(--border)"}}>
+                <option value="">— Elegir —</option>
+                {usuarios.filter(u=>u.correo).map((u:any)=><option key={u.id} value={u.id}>{u.nombre}</option>)}
+              </select>
+            </FormField>
+          ) : (
+            <FormField label="Correo de Google de la organización">
+              <input className="input" type="email" placeholder="nombre@empresa.com" value={nuevoForm.correo} onChange={e=>setNuevoForm({...nuevoForm,correo:e.target.value})}/>
+            </FormField>
+          )}
+          <label style={{gridColumn:"1 / -1",display:"flex",gap:8,alignItems:"flex-start",fontSize:13,color:"var(--text-2)",cursor:"pointer"}}>
+            <input type="checkbox" checked={nuevoForm.sinCorreo} onChange={e=>setNuevoForm({...nuevoForm,sinCorreo:e.target.checked,rol:e.target.checked?"usuario":nuevoForm.rol})} style={{marginTop:3}}/>
+            <span>No tiene correo de la empresa. Otra persona capturará sus viáticos a su nombre; no podrá autorizarlos.</span>
+          </label>
           <FormField label="Rol">
-            <select className="select" value={nuevoForm.rol} onChange={e=>setNuevoForm({...nuevoForm,rol:e.target.value})}>
+            <select className="select" value={nuevoForm.rol} disabled={nuevoForm.sinCorreo} onChange={e=>setNuevoForm({...nuevoForm,rol:e.target.value})}>
               {ROLES.map(r=><option key={r} value={r}>{r}</option>)}
             </select>
           </FormField>
@@ -159,11 +174,20 @@ export default function AdminUsuariosPage() {
           <FormField label="Nombre">
             <input className="input" value={editando.nombre||""} onChange={e=>setEditando({...editando,nombre:e.target.value})}/>
           </FormField>
-          <FormField label="Correo">
-            <input className="input" type="email" value={editando.correo||""} disabled/>
-          </FormField>
+          {editando.correo ? (
+            <FormField label="Correo">
+              <input className="input" type="email" value={editando.correo} disabled/>
+            </FormField>
+          ) : (
+            <FormField label="Quién administra sus viáticos">
+              <select className="select" value={editando.administrado_por||""} onChange={e=>setEditando({...editando,administrado_por:e.target.value||null})}>
+                <option value="">— Nadie —</option>
+                {usuarios.filter(u=>u.correo&&u.id!==editando.id).map((u:any)=><option key={u.id} value={u.id}>{u.nombre}</option>)}
+              </select>
+            </FormField>
+          )}
           <FormField label="Rol">
-            <select className="select" value={editando.rol} onChange={e=>setEditando({...editando,rol:e.target.value})}>
+            <select className="select" value={editando.rol} disabled={!editando.correo} onChange={e=>setEditando({...editando,rol:e.target.value})}>
               {ROLES.map(r=><option key={r}>{r}</option>)}
             </select>
           </FormField>
@@ -209,7 +233,7 @@ export default function AdminUsuariosPage() {
                     <div style={{width:30,height:30,borderRadius:"50%",background:"var(--surface-2)",border:"1px solid var(--border)",display:"grid",placeItems:"center",fontSize:11,fontWeight:700,flexShrink:0}}>{u.iniciales||"??"}</div>
                     <span style={{fontWeight:500}}>{u.nombre}</span>
                   </div></td>
-                  <td className="cell-sub" style={{fontSize:12,color:"var(--text-3)"}}>{u.correo}</td>
+                  <td className="cell-sub" style={{fontSize:12,color:"var(--text-3)"}}>{u.correo || <>Sin correo · lo administra {usuarios.find((x:any)=>x.id===u.administrado_por)?.nombre || "nadie"}</>}</td>
                   <td data-label="Rol"><span style={{fontSize:11,padding:"2px 10px",borderRadius:12,background:ROL_COLOR[u.rol]+"22",color:ROL_COLOR[u.rol],fontWeight:600}}>{u.rol}</span></td>
                   <td className="mono" data-label="División" style={{fontSize:12}}>{u.division||"4105"}</td>
                   <td data-label="Centro" style={{fontSize:12,color:"var(--text-3)"}}>{centros.find((c:any)=>c.id===u.centro_id)?.nombre||"—"}</td>
