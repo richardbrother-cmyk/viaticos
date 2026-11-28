@@ -171,7 +171,7 @@ export default function AdminValidarPage() {
             return (
               <div key={s.id} className="card" style={{cursor:"pointer"}}
                 onClick={()=>router.push(`/solicitudes/${s.id}`)}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12}}>
+                <div className="aprob-fila" style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12}}>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6,flexWrap:"wrap"}}>
                       <TipoBadge tipo={s.tipo}/>
@@ -197,13 +197,13 @@ export default function AdminValidarPage() {
                         {gerente&&<span style={{fontSize:10,color:"var(--text-3)"}}>· Ger: {gerente.nombre}</span>}
                       </div>
                     )}
-                    <div style={{fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+                    <div className="aprob-concepto" style={{fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                       {s.concepto}
                     </div>
                     <div style={{fontSize:11,color:"var(--text-3)",marginTop:2}}>{fmtFecha(s.fecha)}</div>
                   </div>
-                  <div style={{textAlign:"right",flexShrink:0}}>
-                    <div style={{fontSize:18,fontWeight:700,marginBottom:8}}>{fmtMXN(s.monto)}</div>
+                  <div className="aprob-lado" style={{textAlign:"right",flexShrink:0}}>
+                    <div className="aprob-monto" style={{fontSize:18,fontWeight:700,marginBottom:8}}>{fmtMXN(s.monto)}</div>
                     <div style={{display:"flex",gap:6}} onClick={e=>e.stopPropagation()}>
                       <button className="btn sm ghost"
                         style={{color:"var(--danger)",borderColor:"var(--danger)"}}

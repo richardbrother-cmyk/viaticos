@@ -106,6 +106,14 @@ const NAV_BY_ROL: Record<string, NavGroup[]> = {
   ],
 }
 
+/** Nombre de cada sección en la barra inferior del celular, donde solo cabe una palabra. */
+const ETIQUETA_CORTA: Record<string, string> = {
+  dashboard: "Inicio", workflow: "Inicio", bandeja: "Aprobar", validar: "Validar", liberar: "Liberar",
+  anticipo: "Anticipo", reembolso: "Reembolso", comprobacion: "Comprobar", solicitudes: "Solicitudes",
+  todas: "Todas", pagados: "Pagados", deudores: "Deudores", polizas: "Pólizas", trazabilidad: "Rastreo",
+  "validacion-sat": "SAT", "conciliacion-sat": "Conciliar", catalogo: "Catálogo", reportes: "Reportes", equipo: "Equipo",
+}
+
 interface Props {
   user: { id?: string; nombre: string; rol: string; iniciales: string; correo?: string }
   children: React.ReactNode
@@ -371,7 +379,7 @@ export function AppShell({ user, children }: Props) {
                 color: active ? "var(--accent)" : "var(--text-3)",
               }}>
               <Icon size={22} strokeWidth={active ? 2.1 : 1.75}/>
-              <span style={{ fontSize:10, fontWeight: active ? 600 : 500 }}>{item.label.split(" ")[0]}</span>
+              <span style={{ fontSize:10, fontWeight: active ? 600 : 500, whiteSpace:"nowrap" }}>{ETIQUETA_CORTA[item.id] || item.label}</span>
             </Link>
           )
         })}
