@@ -29,3 +29,18 @@ export async function avisarPendiente(userIds: string[], title: string, body: st
   // Se lanzan juntas para que viajen al servidor en una sola ida y vuelta
   await Promise.all([registrar(), notifyUsers(ids, title, body, path)])
 }
+
+/**
+ * A quién le toca autorizar lo que envía una persona: su gerente directo. Si no tiene
+ * gerente asignado (o está desactivado), se avisa a los administradores, que ven todas
+ * las solicitudes pendientes en "Por aprobar"; así ninguna se queda sin que nadie se entere.
+ */
+export async function quienAutoriza(gerenteId: string | null | undefined, solicitanteId: string): Promise<string[]> {
+  const sb = createClient()
+  if (gerenteId) {
+    const { data: g } = await sb.from("usuarios").select("id, activo").eq("id", gerenteId).maybeSingle()
+    if (g && g.activo !== false) return [g.id]
+  }
+  const { data: admins } = await sb.from("usuarios").select("id").eq("rol", "admin").eq("activo", true)
+  return (admins || []).map((a: any) => a.id).filter((id: string) => id !== solicitanteId)
+}

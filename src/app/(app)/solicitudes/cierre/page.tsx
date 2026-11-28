@@ -7,7 +7,7 @@ import { fmtMXN, fmtFecha } from "@/lib/format"
 import type { Solicitud } from "@/types"
 import { Paperclip, Send } from "lucide-react"
 import { Toast } from "@/components/ui/Toast"
-import { avisarPendiente } from "@/lib/notify"
+import { avisarPendiente, quienAutoriza } from "@/lib/notify"
 import { SkeletonPage } from "@/components/ui/Skeleton"
 
 function CierreInner() {
@@ -87,8 +87,8 @@ function CierreInner() {
 
     // Avisa al gerente: el cierre también pasa por su autorización
     const { data: pf } = await sb.from("usuarios").select("gerente_id, nombre").eq("id", user.id).single()
-    if (pf?.gerente_id) {
-      await avisarPendiente([pf.gerente_id], "Cierre de anticipo por autorizar",
+    {
+      await avisarPendiente(await quienAutoriza(pf?.gerente_id, user.id), "Cierre de anticipo por autorizar",
         `${pf.nombre} reintegró ${fmtMXN(saldo)} para cerrar el anticipo ${anticipo.id}`, `/solicitudes/${id}`, id, "cierre")
     }
 

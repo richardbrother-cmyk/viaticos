@@ -8,7 +8,7 @@ import { fmtMXN } from "@/lib/format"
 import { parseCFDIXml } from "@/lib/cfdi"
 import { useCatalogos } from "@/hooks/useCatalogos"
 import { isComidas } from "@/lib/cuentaComidas"
-import { avisarPendiente } from "@/lib/notify"
+import { avisarPendiente, quienAutoriza } from "@/lib/notify"
 import type { CfdItem } from "@/types"
 import { SkeletonPage } from "@/components/ui/Skeleton"
 
@@ -95,11 +95,11 @@ export default function CorregirComprobacionPage() {
       ts: new Date().toISOString(),
     })
 
-    // Notify gerente
+    // Avisa a quien autoriza: el gerente directo o, si no tiene, administración
     const { data: perfil } = await sb.from("usuarios")
       .select("gerente_id, nombre").eq("id", user.id).single()
-    if (perfil?.gerente_id) {
-      await avisarPendiente([perfil.gerente_id],
+    {
+      await avisarPendiente(await quienAutoriza(perfil?.gerente_id, user.id),
         "Comprobación corregida para revisar",
         `${perfil.nombre} corrigió y reenvió la comprobación ${id}`,
         `/solicitudes/${id}`, id, "comprobacion")
