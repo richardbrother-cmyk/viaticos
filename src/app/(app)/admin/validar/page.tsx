@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN, fmtFecha } from "@/lib/format"
 import { TipoBadge } from "@/components/ui/StatusBadge"
-import { notifyUsers } from "@/lib/notify"
+import { notifyUsers, avisarPendiente } from "@/lib/notify"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { CheckCircle2, Check, RefreshCw, Inbox, Banknote, Clock } from "lucide-react"
 import { StatCards } from "@/components/ui/StatCards"
@@ -64,8 +64,8 @@ export default function AdminValidarPage() {
     // Notify tesorería users
     const tesoUsers = Object.values(usuarios).filter((u:any)=>u.rol==="tesoreria").map((u:any)=>u.id)
     if (tesoUsers.length) {
-      await notifyUsers(tesoUsers, "Nueva solicitud para liberar",
-        `${usuarios[s.usuario]?.nombre||"Usuario"} · ${fmtMXN(s.monto)}`, `/tesoreria`)
+      await avisarPendiente(tesoUsers, "Nueva solicitud para liberar",
+        `${usuarios[s.usuario]?.nombre||"Usuario"} · ${fmtMXN(s.monto)}`, `/tesoreria`, id, "liberacion")
     }
     // Notify the solicitante — en la app y por correo
     const cuerpoSolicitante = `Administración validó tu ${s.tipo} de ${fmtMXN(s.monto)}. Tesorería procederá con el pago.`

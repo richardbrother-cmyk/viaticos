@@ -12,7 +12,7 @@ import { useCatalogos } from "@/hooks/useCatalogos"
 import { isComidas } from "@/lib/cuentaComidas"
 import { normalizaCuentaAsync } from "@/lib/normalizaCuenta"
 import { getDiasMaxFactura } from "@/lib/ajustes"
-import { notifyUsers } from "@/lib/notify"
+import { avisarPendiente } from "@/lib/notify"
 import type { CfdItem } from "@/types"
 
 interface ItemConObs extends CfdItem { observaciones?: string }
@@ -146,8 +146,8 @@ export default function NuevoReembolsoPage() {
 
     // Notify gerente
     if (perfil?.gerente_id) {
-      await notifyUsers([perfil.gerente_id], "Nuevo reembolso por autorizar",
-        `${perfil.nombre} solicitó ${fmtMXN(total)}`, `/solicitudes/${id}`)
+      await avisarPendiente([perfil.gerente_id], "Nuevo reembolso por autorizar",
+        `${perfil.nombre} solicitó ${fmtMXN(total)}`, `/solicitudes/${id}`, id)
     }
 
     showToast("✓ Reembolso enviado a autorización")

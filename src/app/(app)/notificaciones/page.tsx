@@ -45,7 +45,8 @@ export default function NotificacionesPage() {
       .eq("usuario_id", user.id)
       .order("created_at", { ascending: false })
       .limit(50)
-    setNotifs(data || [])
+    // Las pantallas guardan el texto en "cuerpo" y el folio en "solicitud_id"; se aceptan ambos nombres
+    setNotifs((data || []).map((n: any) => ({ ...n, mensaje: n.mensaje || n.cuerpo || null, ref_id: n.ref_id || n.solicitud_id || null })))
     setLoading(false)
   }
 

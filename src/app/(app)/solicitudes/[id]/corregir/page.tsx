@@ -8,7 +8,7 @@ import { fmtMXN } from "@/lib/format"
 import { parseCFDIXml } from "@/lib/cfdi"
 import { useCatalogos } from "@/hooks/useCatalogos"
 import { isComidas } from "@/lib/cuentaComidas"
-import { notifyUsers } from "@/lib/notify"
+import { avisarPendiente } from "@/lib/notify"
 import type { CfdItem } from "@/types"
 import { SkeletonPage } from "@/components/ui/Skeleton"
 
@@ -99,10 +99,10 @@ export default function CorregirComprobacionPage() {
     const { data: perfil } = await sb.from("usuarios")
       .select("gerente_id, nombre").eq("id", user.id).single()
     if (perfil?.gerente_id) {
-      await notifyUsers([perfil.gerente_id],
+      await avisarPendiente([perfil.gerente_id],
         "Comprobación corregida para revisar",
         `${perfil.nombre} corrigió y reenvió la comprobación ${id}`,
-        `/solicitudes/${id}`)
+        `/solicitudes/${id}`, id, "comprobacion")
     }
 
     showToast("✓ Comprobación reenviada a autorización")

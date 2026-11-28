@@ -4,7 +4,7 @@ import Link from "next/link"
 import { anticiposSinComprobar, type SolicitudMin } from "../../../../../server/core/negocio"
 import { Toast } from "@/components/ui/Toast"
 
-import { notifyUsers } from "@/lib/notify"
+import { avisarPendiente } from "@/lib/notify"
 import { useState, useCallback, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
@@ -90,8 +90,8 @@ export default function SolicitarAnticipoPage() {
     // Notify gerente
     const { data: pf } = await sb.from("usuarios").select("gerente_id, nombre").eq("id", user.id).single()
     if (pf?.gerente_id) {
-      await notifyUsers([pf.gerente_id], "Nuevo anticipo por autorizar",
-        `${pf.nombre} solicitó ${fmtMXN(totalDesg)} — ${concepto.trim()}`, `/solicitudes/${id}`)
+      await avisarPendiente([pf.gerente_id], "Nuevo anticipo por autorizar",
+        `${pf.nombre} solicitó ${fmtMXN(totalDesg)} — ${concepto.trim()}`, `/solicitudes/${id}`, id)
     }
 
     showToast("✓ Anticipo enviado a autorización")

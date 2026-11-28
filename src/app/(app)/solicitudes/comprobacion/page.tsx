@@ -3,7 +3,7 @@ import { AlertTriangle, AlarmClock, Send, Paperclip, X, ChevronRight } from "luc
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Toast } from "@/components/ui/Toast"
 
-import { notifyUsers } from "@/lib/notify"
+import { avisarPendiente } from "@/lib/notify"
 import { useState, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
@@ -112,8 +112,8 @@ function NuevaComprobacionInner() {
     // Notify gerente
     const { data: pf } = await sb.from("usuarios").select("gerente_id, nombre").eq("id", user.id).single()
     if (pf?.gerente_id) {
-      await notifyUsers([pf.gerente_id], "Nueva comprobación por autorizar",
-        `${pf.nombre} comprobó ${fmtMXN(total)} del anticipo ${anticipoSel.id}`, `/solicitudes/${id}`)
+      await avisarPendiente([pf.gerente_id], "Nueva comprobación por autorizar",
+        `${pf.nombre} comprobó ${fmtMXN(total)} del anticipo ${anticipoSel.id}`, `/solicitudes/${id}`, id, "comprobacion")
     }
 
     showToast("✓ Comprobación enviada a autorización")
