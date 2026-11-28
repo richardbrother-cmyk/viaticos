@@ -6,6 +6,7 @@
 
 import type { Platform, Store } from "./platform"
 import { SCHEMA, RELS, TABLAS_PUBLICAS, type Row } from "./schema"
+import { anticiposSinComprobar, mensajeAnticipoBloqueado } from "./negocio"
 
 export interface Filtro { col: string; op: string; val: any; neg?: boolean }
 export interface Consulta {
@@ -301,6 +302,11 @@ function insertar(c: Ctx, tabla: string, valores: Row[]): Row[] {
     if (!Reglas.insertar(c, tabla, r)) throw RLS(tabla)
     return r
   })
+  // Regla de negocio: no se pide otro anticipo mientras haya uno pagado sin comprobar
+  if (tabla === "solicitudes" && nuevas.some(r => r.tipo === "anticipo")) {
+    const pendientes = anticiposSinComprobar(c.store.rows("solicitudes").filter(s => s.usuario_id === c.uid) as any[])
+    if (pendientes.length) throw new ErrorApp(mensajeAnticipoBloqueado(pendientes), "ANTICIPO_PENDIENTE")
+  }
   const existentes = c.porId(tabla), vistos = new Set<string>()
   for (const r of nuevas) {
     const k = String(r[pk])

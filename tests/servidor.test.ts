@@ -94,7 +94,7 @@ describe("reglas de acceso (equivalentes al RLS original)", () => {
     expect(q({ table: "usuarios", op: "select", filters: [eq("id", "usuario")], single: "single" }).data.clabe).toBe("012180001234567895")
   })
   it("solo se crean solicitudes propias y en estado solicitado", () => {
-    const base = { id: "ANT-X", tipo: "anticipo", concepto: "x", monto: 100, status: "solicitado", usuario_id: "usuario" }
+    const base = { id: "ANT-X", tipo: "reembolso", concepto: "x", monto: 100, status: "solicitado", usuario_id: "usuario" }
     expect(q({ table: "solicitudes", op: "insert", values: base }).error).toBeNull()
     expect(q({ table: "solicitudes", op: "insert", values: base }).error.message).toMatch(/duplicate/)
     expect(q({ table: "solicitudes", op: "insert", values: { ...base, id: "ANT-Y", usuario_id: "colaborador" } }).error).toBeTruthy()
@@ -131,6 +131,37 @@ describe("reglas de acceso (equivalentes al RLS original)", () => {
     como("admin")
     expect(q({ table: "bitacora", op: "update", values: { detalle: "y" }, filters: [eq("id", b.id)], returning: true }).data).toEqual([])
     expect(q({ table: "solicitudes", op: "update", values: { status: "x" } }).error.message).toMatch(/filtro/)
+  })
+})
+
+describe("regla: no se pide otro anticipo con uno pagado sin comprobar", () => {
+  const pedir = (id: string) => q({ table: "solicitudes", op: "insert", values: { id, tipo: "anticipo", concepto: "x", monto: 100, status: "solicitado", usuario_id: quien.split("@")[0] } })
+  const comprobar = (id: string, ant: string, status = "solicitado") => store.insert("solicitudes", [{ id, tipo: "comprobacion", concepto: "c", usuario_id: "usuario", monto: 1, status, anticipo_ref: ant }])
+
+  it("bloquea mientras el anticipo liberado no tenga comprobación en proceso, y lo dice con el folio", () => {
+    const r = pedir("ANT-N1") // Úrsula tiene ANT-2026-1005 liberado con saldo
+    expect(r.error.message).toMatch(/ANT-2026-1005 sigue sin comprobar/)
+    expect(store.rows("solicitudes").some(s => s.id === "ANT-N1")).toBe(false)
+    // un reembolso no se bloquea
+    expect(q({ table: "solicitudes", op: "insert", values: { id: "REE-N1", tipo: "reembolso", concepto: "x", monto: 5, status: "solicitado", usuario_id: "usuario" } }).error).toBeNull()
+  })
+  it("deja pedirlo con la comprobación en proceso y vuelve a bloquear si queda saldo al terminar", () => {
+    comprobar("CMP-1", "ANT-2026-1005")
+    expect(pedir("ANT-N2").error).toBeNull()
+    const i = store.rows("solicitudes").findIndex(s => s.id === "CMP-1")
+    store.update("solicitudes", [{ idx: i, fila: { ...store.rows("solicitudes")[i], status: "liberado" } }])
+    expect(pedir("ANT-N3").error.message).toMatch(/ANT-2026-1005/) // comprobación terminada, pero el anticipo sigue con saldo
+  })
+  it("una comprobación rechazada no cuenta; un anticipo ya comprobado o aún sin pagar no bloquea", () => {
+    comprobar("CMP-2", "ANT-2026-1005", "rechazado")
+    expect(pedir("ANT-N4").error).toBeTruthy()
+    const i = store.rows("solicitudes").findIndex(s => s.id === "ANT-2026-1005")
+    store.update("solicitudes", [{ idx: i, fila: { ...store.rows("solicitudes")[i], status: "comprobado", saldo_pendiente: 0 } }])
+    expect(pedir("ANT-N5").error).toBeNull() // le quedan ANT-1001 (solicitado) y ANT-1004 (validado): aún no pagados
+  })
+  it("el anticipo de otra persona no me bloquea, y a ella la bloquea el suyo", () => {
+    como("gerente"); expect(pedir("ANT-N6").error).toBeNull()
+    como("colaborador"); expect(pedir("ANT-N7").error.message).toMatch(/ANT-2026-1006/) // parcial con saldo; su comprobación ya se liberó
   })
 })
 

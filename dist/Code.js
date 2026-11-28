@@ -206,6 +206,19 @@ var App = (() => {
     return s.startsWith("=") ? "'" + s : s;
   }
 
+  // server/core/negocio.ts
+  var EN_PROCESO = ["solicitado", "autorizado", "validado"];
+  function anticiposSinComprobar(solicitudes) {
+    const conComprobacionEnProceso = new Set(
+      solicitudes.filter((s) => s.tipo === "comprobacion" && s.anticipo_ref && EN_PROCESO.includes(s.status)).map((s) => s.anticipo_ref)
+    );
+    return solicitudes.filter((s) => s.tipo === "anticipo" && ["liberado", "parcial"].includes(s.status) && (parseFloat(String(s.saldo_pendiente ?? 0)) || 0) > 0 && !conComprobacionEnProceso.has(s.id));
+  }
+  function mensajeAnticipoBloqueado(pendientes) {
+    const folios = pendientes.map((s) => s.id).join(", ");
+    return pendientes.length === 1 ? `No puedes solicitar otro anticipo: el anticipo ${folios} sigue sin comprobar. Sube su comprobaci\xF3n y podr\xE1s pedir uno nuevo en cuanto est\xE9 en proceso.` : `No puedes solicitar otro anticipo: los anticipos ${folios} siguen sin comprobar. Sube sus comprobaciones y podr\xE1s pedir uno nuevo en cuanto est\xE9n en proceso.`;
+  }
+
   // server/core/engine.ts
   var ErrorApp = class extends Error {
     constructor(m, code) {
@@ -503,6 +516,10 @@ var App = (() => {
       if (!Reglas.insertar(c, tabla, r)) throw RLS(tabla);
       return r;
     });
+    if (tabla === "solicitudes" && nuevas.some((r) => r.tipo === "anticipo")) {
+      const pendientes = anticiposSinComprobar(c.store.rows("solicitudes").filter((s) => s.usuario_id === c.uid));
+      if (pendientes.length) throw new ErrorApp(mensajeAnticipoBloqueado(pendientes), "ANTICIPO_PENDIENTE");
+    }
     const existentes = c.porId(tabla), vistos = /* @__PURE__ */ new Set();
     for (const r of nuevas) {
       const k = String(r[pk]);

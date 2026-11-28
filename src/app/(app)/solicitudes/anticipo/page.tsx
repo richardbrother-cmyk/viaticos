@@ -1,9 +1,11 @@
 "use client"
-import { Send, Plus, X } from "lucide-react"
+import { Send, Plus, X, AlertTriangle } from "lucide-react"
+import Link from "next/link"
+import { anticiposSinComprobar, type SolicitudMin } from "../../../../../server/core/negocio"
 import { Toast } from "@/components/ui/Toast"
 
 import { notifyUsers } from "@/lib/notify"
-import { useState, useCallback } from "react"
+import { useState, useCallback, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { notificarGerente, insertNotif, usuariosPorRol } from "@/lib/notificaciones"
@@ -28,7 +30,21 @@ export default function SolicitarAnticipoPage() {
   const [enviando, setEnviando]   = useState(false)
   const [toast,    setToast]      = useState<string | null>(null)
 
+  // Anticipos ya pagados que siguen sin comprobar: mientras existan no se puede pedir otro.
+  // El servidor aplica la misma regla; aquí solo se avisa antes de llenar el formulario.
+  const [pendientes, setPendientes] = useState<(SolicitudMin & { concepto?: string })[]>([])
+
   const showToast = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 3500) }
+
+  useEffect(() => {
+    const sb = createClient()
+    sb.auth.getUser().then(async ({ data: { user } }) => {
+      if (!user) return
+      const { data } = await sb.from("solicitudes")
+        .select("id, tipo, status, saldo_pendiente, anticipo_ref, concepto").eq("usuario_id", user.id)
+      setPendientes(anticiposSinComprobar(data || []))
+    })
+  }, [])
 
   const totalDesg = desglose.reduce((a, d) => a + (d.monto || 0), 0)
 
@@ -90,6 +106,26 @@ export default function SolicitarAnticipoPage() {
           <div className="page-sub">Tu gerente lo recibe para autorizarlo en cuanto lo envíes.</div>
         </div>
       </div>
+
+      {pendientes.length > 0 && (
+        <div className="notice warn" role="alert">
+          <AlertTriangle size={16} strokeWidth={2}/>
+          <div>
+            <b>No puedes solicitar otro anticipo todavía.</b>{" "}
+            {pendientes.length === 1 ? "Tienes un anticipo sin comprobar" : `Tienes ${pendientes.length} anticipos sin comprobar`}.
+            Sube la comprobación y podrás pedir uno nuevo en cuanto esté en proceso.
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
+              {pendientes.map(a => (
+                <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", color: "var(--text)" }}>
+                  <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{a.id}</span>
+                  <span style={{ color: "var(--text-2)" }}>{a.concepto} · saldo {fmtMXN(parseFloat(String(a.saldo_pendiente)) || 0)}</span>
+                  <Link href={`/solicitudes/comprobacion?anticipo=${a.id}`} className="btn sm">Comprobar</Link>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Datos generales */}
       <div className="card form-section">
@@ -194,8 +230,8 @@ export default function SolicitarAnticipoPage() {
       <div className="form-actions">
         <button className="btn ghost" onClick={() => router.push("/solicitudes")}>Cancelar</button>
         <button className="btn primary" onClick={handleEnviar}
-          disabled={enviando || totalDesg <= 0}
-          style={{ opacity: enviando || totalDesg <= 0 ? 0.5 : 1 }}>
+          disabled={enviando || totalDesg <= 0 || pendientes.length > 0}
+          style={{ opacity: enviando || totalDesg <= 0 || pendientes.length > 0 ? 0.5 : 1 }}>
           {enviando ? "Enviando…" : <><Send size={15} strokeWidth={2}/> Enviar a autorización</>}
         </button>
       </div>
