@@ -101,91 +101,95 @@ export function CompUploader({ solicitudId, catalogoGastos, onAdd }: Props) {
     const { data: { user } } = await sb.auth.getUser()
     if (!user) { setUploading(false); return }
 
-    const newItems: CfdItem[] = []
-
-    for (const file of Array.from(files)) {
+    // Cada archivo se procesa al mismo tiempo que los demás, y dentro de cada uno la
+    // subida a Drive corre a la par de las consultas (catálogo, duplicado, antigüedad):
+    // con Apps Script cada ida al servidor tarda, así que hacerlas en fila multiplica la espera.
+    const procesar = async (file: File, n: number): Promise<CfdItem | null> => {
       const isXml = file.name.toLowerCase().endsWith(".xml")
       const isPdf = file.name.toLowerCase().endsWith(".pdf")
       const isImg = file.type.startsWith("image/")
-      if (!isXml && !isPdf && !isImg) continue
+      if (!isXml && !isPdf && !isImg) return null
 
-      // Upload file to Storage
-      let archivoUrl: string | null = null
       const ext = file.name.split(".").pop()
-      const path = `${solicitudId || "tmp"}/${Date.now()}.${ext}`
-      const { data: up } = await sb.storage.from(BUCKET_COMPROBANTES).upload(path, file, { upsert: true })
-      if (up) archivoUrl = up.path // ruta en el bucket privado; se firma al mostrarla
+      const path = `${solicitudId || "tmp"}/${Date.now()}-${n}.${ext}`
+      // ruta del archivo en Drive; el enlace se pide al mostrarlo
+      const subida = sb.storage.from(BUCKET_COMPROBANTES).upload(path, file, { upsert: true })
+        .then(({ data }) => data?.path ?? null)
 
       if (isXml) {
-        const text = await file.text()
-        const parsed = parseCFDIXml(text)
-        if (!parsed) continue
+        const parsed = parseCFDIXml(await file.text())
+        if (!parsed) { await subida; return null }
+        const [archivoUrl, cuenta, motivoDup, diasMax] = await Promise.all([
+          subida,
+          normalizaCuentaAsync(parsed.cuenta, catalogoGastos), // marcador (__alimentos__) → cuenta real del catálogo
+          checkDuplicate(parsed.uuid),
+          parsed.fechaEmision ? getDiasMaxFactura() : Promise.resolve(0),
+        ])
         parsed.archivoUrl = archivoUrl
-        // Normalize tipo marker (__alimentos__) to real catalog code
-        parsed.cuenta = await normalizaCuentaAsync(parsed.cuenta, catalogoGastos)
-        const motivoDup = await checkDuplicate(parsed.uuid)
+        parsed.cuenta = cuenta
 
-        // Validate factura age — vencida si > diasMax días
+        // Factura vencida si es más antigua que el máximo configurado
         let vencida = false
         let motivoVencida: string | undefined
         if (parsed.fechaEmision) {
-          const diasMax = await getDiasMaxFactura()
-          const fEmi = new Date(parsed.fechaEmision)
-          const diff = Math.floor((Date.now() - fEmi.getTime()) / 86400000)
-          if (diff > diasMax) {
-            vencida = true
-            motivoVencida = `Factura de hace ${diff} días (máx ${diasMax})`
-          }
+          const diff = Math.floor((Date.now() - new Date(parsed.fechaEmision).getTime()) / 86400000)
+          if (diff > diasMax) { vencida = true; motivoVencida = `Factura de hace ${diff} días (máx ${diasMax})` }
         }
-
-        newItems.push({
+        return {
           ...parsed,
           duplicado: !!motivoDup || vencida,
           motivoDup: motivoDup || motivoVencida || undefined,
           ...(vencida ? { vencida: true, motivoVencida } as any : {}),
-        })
+        }
+      }
 
-      } else if (isImg) {
-        // Run OCR on images (tickets, receipts)
+      if (isImg) {
+        // OCR de tickets y recibos, en el propio teléfono o computadora
         setOcrProgress(`Leyendo ticket: ${file.name}…`)
         try {
-          const { text, total, cuenta } = await runOCR(file)
+          const [{ text, total, cuenta }, archivoUrl] = await Promise.all([runOCR(file), subida])
           const iva = total > 0 ? Math.round(total * 16 / 116 * 100) / 100 : 0
           const subtotal = Math.round((total - iva) * 100) / 100
           const cuentaNorm = await normalizaCuentaAsync(cuenta, catalogoGastos)
-          newItems.push({
-            uuid: `OCR-${Date.now()}`,
+          return {
+            uuid: `OCR-${Date.now()}-${n}`,
             emisor: file.name.replace(/\.[^.]+$/, ""),
             concepto: text.slice(0, 60).replace(/\n/g, " ").trim() || "Ticket sin factura",
             subtotal, iva, total,
             cuenta: cuentaNorm, confianza: total > 0 ? 0.7 : 0.3,
             archivoUrl, duplicado: false,
             ocrLeido: true,
-          } as unknown as CfdItem)
-          setOcrProgress(null)
-        } catch (e) {
-          setOcrProgress(null)
-          // Fallback: add without OCR
-          newItems.push({
-            uuid: `IMG-${Date.now()}`,
+          } as unknown as CfdItem
+        } catch {
+          // Sin OCR: se agrega para capturar el monto a mano
+          return {
+            uuid: `IMG-${Date.now()}-${n}`,
             emisor: file.name, concepto: "Imagen sin factura",
             subtotal: 0, iva: 0, total: 0,
             cuenta: "__nd__", confianza: 0.3,
-            archivoUrl, duplicado: false,
-          } as unknown as CfdItem)
+            archivoUrl: await subida, duplicado: false,
+          } as unknown as CfdItem
         }
-
-      } else {
-        // PDF without OCR
-        newItems.push({
-          uuid: `PDF-${Date.now()}`,
-          emisor: file.name, concepto: "PDF adjunto",
-          subtotal: 0, iva: 0, total: 0,
-          cuenta: "__nd__", confianza: 0.3,
-          archivoUrl, duplicado: false,
-        } as unknown as CfdItem)
       }
+
+      return {
+        uuid: `PDF-${Date.now()}-${n}`,
+        emisor: file.name, concepto: "PDF adjunto",
+        subtotal: 0, iva: 0, total: 0,
+        cuenta: "__nd__", confianza: 0.3,
+        archivoUrl: await subida, duplicado: false,
+      } as unknown as CfdItem
     }
+
+    const resultados = await Promise.all(Array.from(files).map((f, n) => procesar(f, n).catch(() => null)))
+    // El mismo XML elegido dos veces en una sola tanda también cuenta como repetido
+    const vistos = new Set<string>()
+    const newItems = resultados.filter((x): x is CfdItem => !!x).map(it => {
+      const esCfdi = !!it.uuid && !/^(OCR|IMG|PDF|SIN)-/.test(it.uuid)
+      if (esCfdi && !it.duplicado && vistos.has(it.uuid)) return { ...it, duplicado: true, motivoDup: "Repetido en esta carga" }
+      if (esCfdi) vistos.add(it.uuid)
+      return it
+    })
 
     if (newItems.length > 0) onAdd(newItems)
     if (fileRef.current) fileRef.current.value = ""

@@ -39,10 +39,7 @@ export function normalizaCuenta(
   if (tipoMatch) {
     const tipo = tipoMatch[1]
     const found = findInCatalog(tipo, catalog)
-    if (found) {
-      console.log(`[normalizaCuenta] ${cuentaOrTipo} → ${found}`)
-      return found
-    }
+    if (found) return found
     return getNdAccount(catalog)
   }
 
@@ -50,29 +47,32 @@ export function normalizaCuenta(
   return getNdAccount(catalog)
 }
 
-// Async version: fetches catalog from Supabase if local catalog is empty
-// Debug: log when catalog is used for normalization
+// El catálogo activo se pide al servidor una vez y se reutiliza durante un minuto:
+// al subir varias facturas seguidas no hace falta volver a pedirlo por cada una.
+let catalogoEnCache: { ts: number; datos: Promise<Array<{ cuenta: string; nombre: string }>> } | null = null
+
+function catalogoActivo(): Promise<Array<{ cuenta: string; nombre: string }>> {
+  if (catalogoEnCache && Date.now() - catalogoEnCache.ts < 60_000) return catalogoEnCache.datos
+  const datos = import("@/lib/supabase/client").then(async ({ createClient }) => {
+    const { data } = await createClient().from("cuentas_contables").select("cuenta,nombre").eq("activo", true).order("cuenta")
+    return data || []
+  })
+  catalogoEnCache = { ts: Date.now(), datos }
+  datos.then(d => { if (!d.length) catalogoEnCache = null }, () => { catalogoEnCache = null })
+  return datos
+}
+
+// Versión asíncrona: usa el catálogo del servidor y, si falla, el que recibe.
 export async function normalizaCuentaAsync(
   cuentaOrTipo: string,
   catalog: Array<{ cuenta: string; nombre: string }>
 ): Promise<string> {
-  // Always fetch fresh from Supabase to avoid stale catalog state
   try {
-    const { createClient } = await import("@/lib/supabase/client")
-    const sb = createClient()
-    const { data } = await sb
-      .from("cuentas_contables")
-      .select("cuenta,nombre")
-      .eq("activo", true)
-      .order("cuenta")
-    if (data?.length) {
-      console.log("[normalizaCuenta] catalog loaded:", data.length, "accounts")
-      return normalizaCuenta(cuentaOrTipo, data)
-    }
+    const data = await catalogoActivo()
+    if (data.length) return normalizaCuenta(cuentaOrTipo, data)
   } catch (e) {
     console.warn("[normalizaCuenta] catalog fetch failed:", e)
   }
-  // Fallback to passed catalog
   if (catalog?.length) return normalizaCuenta(cuentaOrTipo, catalog)
   return cuentaOrTipo
 }

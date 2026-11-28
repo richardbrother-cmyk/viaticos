@@ -26,6 +26,7 @@ export default function NuevoReembolsoPage() {
   const [items,     setItems]     = useState<ItemConObs[]>([])
   const [enviando,  setEnviando]  = useState(false)
   const [toast,     setToast]     = useState<{ msg: string; ok: boolean } | null>(null)
+  const [procesando, setProcesando] = useState(false)
 
   const showToast = (msg: string, ok = true) => { setToast({ msg, ok }); setTimeout(() => setToast(null), 4000) }
 
@@ -51,49 +52,61 @@ export default function NuevoReembolsoPage() {
     const { data: { user } } = await sb.auth.getUser()
     if (!user) return
 
-    for (const file of Array.from(files)) {
+    // Los archivos se procesan a la vez, y la subida a Drive corre a la par de las consultas
+    const procesar = async (file: File, n: number): Promise<ItemConObs | null> => {
       const isXml = file.name.toLowerCase().endsWith(".xml")
       const isPdf = file.name.toLowerCase().endsWith(".pdf")
       const isImg = file.type.startsWith("image/")
-      if (!isXml && !isPdf && !isImg) continue
+      if (!isXml && !isPdf && !isImg) return null
 
-      let archivoUrl: string | null = null
       const ext = file.name.split(".").pop()
-      const path = `${user.id}/${Date.now()}.${ext}`
-      const { data: uploadData } = await sb.storage.from(BUCKET_COMPROBANTES).upload(path, file, { upsert: true })
-      if (uploadData) archivoUrl = uploadData.path // ruta en el bucket privado; se firma al mostrarla
+      const path = `${user.id}/${Date.now()}-${n}.${ext}`
+      const subida = sb.storage.from(BUCKET_COMPROBANTES).upload(path, file, { upsert: true })
+        .then(({ data }) => data?.path ?? null)
 
-      if (isXml) {
-        const text = await file.text()
-        const parsed = parseCFDIXml(text)
-        if (!parsed) { showToast(`XML inválido: ${file.name}`, false); continue }
-        parsed.archivoUrl = archivoUrl
-        parsed.cuenta = await normalizaCuentaAsync(parsed.cuenta, catalogoGastos)
-        const motivoDup = await checkDuplicado(parsed.uuid)
-
-        let vencida = false; let motivoVencida: string | undefined
-        if (parsed.fechaEmision) {
-          const diasMax = await getDiasMaxFactura()
-          const fEmi = new Date(parsed.fechaEmision)
-          const diff = Math.floor((Date.now() - fEmi.getTime()) / 86400000)
-          if (diff > diasMax) {
-            vencida = true; motivoVencida = `Factura de hace ${diff} días (máx ${diasMax})`
-          }
-        }
-        setItems(prev => [...prev, {
-          ...parsed,
-          duplicado: !!motivoDup || vencida,
-          motivoDup: motivoDup || motivoVencida || undefined,
-          ...(vencida ? { vencida: true } as any : {}),
-        } as ItemConObs])
-      } else {
-        setItems(prev => [...prev, {
+      if (!isXml) {
+        return {
           uuid: "", emisor: file.name, concepto: file.name,
           subtotal: 0, iva: 0, total: 0, cuenta: "6121200001",
-          confianza: 0.5, archivoUrl, duplicado: false,
-        } as ItemConObs])
+          confianza: 0.5, archivoUrl: await subida, duplicado: false,
+        } as ItemConObs
       }
+
+      const parsed = parseCFDIXml(await file.text())
+      if (!parsed) { showToast(`XML inválido: ${file.name}`, false); await subida; return null }
+      const [archivoUrl, cuenta, motivoDup, diasMax] = await Promise.all([
+        subida,
+        normalizaCuentaAsync(parsed.cuenta, catalogoGastos),
+        checkDuplicado(parsed.uuid),
+        parsed.fechaEmision ? getDiasMaxFactura() : Promise.resolve(0),
+      ])
+      parsed.archivoUrl = archivoUrl
+      parsed.cuenta = cuenta
+
+      let vencida = false; let motivoVencida: string | undefined
+      if (parsed.fechaEmision) {
+        const diff = Math.floor((Date.now() - new Date(parsed.fechaEmision).getTime()) / 86400000)
+        if (diff > diasMax) { vencida = true; motivoVencida = `Factura de hace ${diff} días (máx ${diasMax})` }
+      }
+      return {
+        ...parsed,
+        duplicado: !!motivoDup || vencida,
+        motivoDup: motivoDup || motivoVencida || undefined,
+        ...(vencida ? { vencida: true } as any : {}),
+      } as ItemConObs
     }
+
+    setProcesando(true)
+    const resultados = await Promise.all(Array.from(files).map((f, n) => procesar(f, n).catch(() => null)))
+    // El mismo XML elegido dos veces en una sola tanda también cuenta como repetido
+    const vistos = new Set<string>()
+    const nuevos = resultados.filter((x): x is ItemConObs => !!x).map(it => {
+      if (it.uuid && !it.duplicado && vistos.has(it.uuid)) return { ...it, duplicado: true, motivoDup: "Ya en la lista" }
+      if (it.uuid) vistos.add(it.uuid)
+      return it
+    })
+    setItems(prev => [...prev, ...nuevos])
+    setProcesando(false)
     if (fileRef.current) fileRef.current.value = ""
   }, [checkDuplicado])
 
@@ -189,7 +202,7 @@ export default function NuevoReembolsoPage() {
           onDragLeave={e=>{ e.currentTarget.classList.remove("over") }}
           onDrop={e=>{ e.preventDefault(); e.currentTarget.classList.remove("over"); handleFiles(e.dataTransfer.files) }}>
           <div className="dropzone-icon"><UploadCloud size={22} strokeWidth={1.75}/></div>
-          <div className="dropzone-title">Arrastra archivos aquí o toca para elegir</div>
+          <div className="dropzone-title">{procesando ? "Procesando comprobantes…" : "Arrastra archivos aquí o toca para elegir"}</div>
           <div className="dropzone-text">XML (CFDI), PDF o imagen del ticket</div>
           <input ref={fileRef} type="file" accept=".xml,.pdf,image/*" multiple hidden
             onChange={e=>handleFiles(e.target.files)} />
