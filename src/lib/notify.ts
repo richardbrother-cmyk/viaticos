@@ -48,3 +48,22 @@ export async function quienAutoriza(gerenteId: string | null | undefined, solici
   const { data: admins } = await sb.from("usuarios").select("id").eq("rol", "admin").eq("activo", true)
   return (admins || []).map((a: any) => a.id).filter((id: string) => id !== solicitanteId && id !== quienCaptura)
 }
+
+export interface AvisoPaso { ids: string[]; titulo: string; cuerpo: string; ruta: string; tipo?: string }
+
+/**
+ * Deja constancia de un paso del flujo (autorizar, validar, rechazar, liberar): la línea de
+ * bitácora y los avisos a cada destinatario, en la app y por correo. Todo sale en una sola
+ * ida al servidor, así el registro queda completo aunque la persona cierre la pantalla o
+ * bloquee el teléfono justo después de pulsar el botón.
+ */
+export async function registrarPaso(solicitudId: string, accion: string, detalle: string, avisos: AvisoPaso[]): Promise<void> {
+  const bitacora = async () => {
+    const { error } = await createClient().from("bitacora").insert({ solicitud_id: solicitudId, accion, detalle, ts: new Date().toISOString() })
+    if (error) console.warn("[Bitácora]", error.message)
+  }
+  await Promise.all([
+    bitacora(),
+    ...avisos.map(a => avisarPendiente(a.ids, a.titulo, a.cuerpo, a.ruta, solicitudId, a.tipo || "aprobacion")),
+  ])
+}

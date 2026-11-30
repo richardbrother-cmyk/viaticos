@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN, fmtFecha } from "@/lib/format"
 import { TipoBadge } from "@/components/ui/StatusBadge"
-import { notifyUsers, avisarPendiente } from "@/lib/notify"
+import { registrarPaso } from "@/lib/notify"
 import { sesion } from "@/lib/sesion"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { CheckCircle2, Check, RefreshCw, Inbox, Banknote, Clock } from "lucide-react"
@@ -34,7 +34,7 @@ export default function AdminValidarPage() {
         .select("id,tipo,concepto,monto,fecha,status,usuario_id,saldo_pendiente")
         .eq("status","autorizado")
         .order("fecha",{ascending:true}),
-      sb.from("usuarios").select("id,nombre,iniciales,rol,gerente_id,administrado_por"),
+      sb.from("usuarios").select("id,nombre,iniciales,rol,activo,gerente_id,administrado_por"),
     ])
     const map: Record<string,any> = {}
     ;(usrRes.data||[]).forEach((u:any)=>{ map[u.id]=u })
@@ -50,72 +50,53 @@ export default function AdminValidarPage() {
   useEffect(()=>{ load() },[load])
 
   const validar = async (id: string) => {
-    setProcesando(id)
-    const sb = createClient()
     const s = solicitudes.find(x=>x.id===id)
     if (!s) return
-    const { error } = await sb.from("solicitudes")
+    setProcesando(id)
+    const { error } = await createClient().from("solicitudes")
       .update({ status:"validado", ...(s.tipo==="anticipo"?{saldo_pendiente:s.monto}:{}) })
       .eq("id",id)
     // El servidor la rechaza, por ejemplo, si quien valida es quien capturó la solicitud
     if (error) { setProcesando(null); await load(); return }
-    await sb.from("bitacora").insert({
-      solicitud_id:id, accion:"validado", usuario_id:userId,
-      detalle:"Validado por administrador — listo para tesorería",
-      ts:new Date().toISOString(),
-    })
-    // Notify tesorería users
-    const tesoUsers = Object.values(usuarios).filter((u:any)=>u.rol==="tesoreria").map((u:any)=>u.id)
-    if (tesoUsers.length) {
-      await avisarPendiente(tesoUsers, "Nueva solicitud para liberar",
-        `${usuarios[s.usuario]?.nombre||"Usuario"} · ${fmtMXN(s.monto)}`, `/tesoreria`, id, "liberacion")
-    }
-    // Notify the solicitante — en la app y por correo
-    const cuerpoSolicitante = `Administración validó tu ${s.tipo} de ${fmtMXN(s.monto)}. Tesorería procederá con el pago.`
-    try {
-      await sb.from("notificaciones").insert({
-        usuario_id:s.usuario, titulo:"Solicitud validada",
-        cuerpo:cuerpoSolicitante,
-        tipo:"aprobacion", leida:false, solicitud_id:id, created_at:new Date().toISOString(),
-      })
-    } catch {}
-    await notifyUsers([s.usuario], "Solicitud validada", cuerpoSolicitante, `/solicitudes/${id}`)
+
+    const tesoreria = Object.values(usuarios).filter((u:any)=>u.rol==="tesoreria" && u.activo!==false).map((u:any)=>u.id)
+    // Bitácora y avisos (tesorería y solicitante) salen juntos, en un solo viaje
+    const registro = registrarPaso(id, "validado", "Validado por administrador — listo para tesorería", [
+      { ids: tesoreria, titulo: "Nueva solicitud para liberar", ruta: "/tesoreria", tipo: "liberacion",
+        cuerpo: `${usuarios[s.usuario]?.nombre||"Usuario"} · ${fmtMXN(s.monto)} · ${s.concepto}` },
+      { ids: [s.usuario], titulo: "Solicitud validada", ruta: `/solicitudes/${id}`,
+        cuerpo: `Administración validó tu ${s.tipo} de ${fmtMXN(s.monto)}. Tesorería procederá con el pago.` },
+    ])
     setSolicitudes(prev=>prev.filter(x=>x.id!==id))
     setProcesando(null)
+    await registro
   }
 
   const rechazar = async (id: string, devolver = false) => {
     if (!motivo.trim()) { setMotivoError(true); return }
-    setProcesando(id)
-    const sb = createClient()
     const s = solicitudes.find(x=>x.id===id)
+    if (!s) return
+    setProcesando(id)
+    const texto = motivo.trim()
     const newStatus = devolver ? "devuelto" : "rechazado"
-    await sb.from("solicitudes")
+    const esComp = s.tipo === "comprobacion"
+    const { error } = await createClient().from("solicitudes")
       .update({
         status: newStatus,
-        motivo_rechazo: `[Admin] ${motivo.trim()}`,
-        ...(newStatus === "rechazado" && s?.tipo === "anticipo" ? { saldo_pendiente: 0 } : {}),
+        motivo_rechazo: `[Admin] ${texto}`,
+        ...(newStatus === "rechazado" && s.tipo === "anticipo" ? { saldo_pendiente: 0 } : {}),
       })
       .eq("id",id)
-    await sb.from("bitacora").insert({
-      solicitud_id:id,
-      accion: s?.tipo === "comprobacion" ? "devuelto" : "rechazado",
-      usuario_id:userId,
-      detalle:`${s?.tipo==="comprobacion"?"Devuelto para corrección":"Rechazado"} por admin: ${motivo.trim()}`,
-      ts:new Date().toISOString(),
-    })
-    const tituloRechazo = s?.tipo==="comprobacion" ? "Comprobación devuelta para corrección" : "Solicitud rechazada por administración"
-    const cuerpoRechazo = `Administración ${s?.tipo==="comprobacion" ? "devolvió" : "rechazó"} tu ${s?.tipo || "solicitud"} de ${fmtMXN(s?.monto || 0)}: ${motivo.trim()}`
-    try {
-      await sb.from("notificaciones").insert({
-        usuario_id:s?.usuario, titulo: tituloRechazo,
-        cuerpo:cuerpoRechazo, tipo:"rechazo", leida:false, solicitud_id:id,
-        created_at:new Date().toISOString(),
-      })
-    } catch {}
-    if (s?.usuario) await notifyUsers([s.usuario], tituloRechazo, cuerpoRechazo, `/solicitudes/${id}`)
+    if (error) { setProcesando(null); await load(); return }
+
+    const registro = registrarPaso(id, esComp ? "devuelto" : "rechazado", `${esComp?"Devuelto para corrección":"Rechazado"} por admin: ${texto}`, [
+      { ids: [s.usuario], tipo: "rechazo", ruta: `/solicitudes/${id}`,
+        titulo: esComp ? "Comprobación devuelta para corrección" : "Solicitud rechazada por administración",
+        cuerpo: `Administración ${esComp ? "devolvió" : "rechazó"} tu ${s.tipo} de ${fmtMXN(s.monto)}: ${texto}` },
+    ])
     setSolicitudes(prev=>prev.filter(x=>x.id!==id))
     setRechazandoId(null); setMotivo(""); setMotivoError(false); setProcesando(null)
+    await registro
   }
 
   const totalPendiente = solicitudes.reduce((a,s)=>a+s.monto,0)

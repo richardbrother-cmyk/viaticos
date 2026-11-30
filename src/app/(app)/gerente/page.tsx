@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN, fmtFecha } from "@/lib/format"
-import { notifyUsers } from "@/lib/notify"
+import { registrarPaso } from "@/lib/notify"
 import { sesion } from "@/lib/sesion"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
@@ -38,7 +38,7 @@ export default function GerenteBandejaPage() {
     setRol(userRol)
 
     // Load all users map for name lookup
-    const { data: usrData } = await sb.from("usuarios").select("id, nombre, iniciales, rol, administrado_por")
+    const { data: usrData } = await sb.from("usuarios").select("id, nombre, iniciales, rol, activo, administrado_por")
     const usrMap: Record<string,any> = {}
     ;(usrData||[]).forEach((u:any) => { usrMap[u.id] = u })
     setUsuarios(usrMap)
@@ -69,92 +69,54 @@ export default function GerenteBandejaPage() {
   useEffect(() => { loadPendientes() }, [loadPendientes])
 
   const aprobar = async (id: string) => {
-    setProcesando(id)
-    const sb = createClient()
     const s = solicitudes.find(x => x.id === id)
     if (!s) return
-    const { error } = await sb.from("solicitudes")
+    setProcesando(id)
+    const { error } = await createClient().from("solicitudes")
       .update({ status: "autorizado", ...(s.tipo === "anticipo" ? { saldo_pendiente: s.monto } : {}) })
       .eq("id", id)
     // El servidor la rechaza, por ejemplo, si quien autoriza es quien capturó la solicitud
     if (error) { setProcesando(null); await loadPendientes(); return }
-    await sb.from("bitacora").insert({
-      solicitud_id: id, accion: "autorizado", usuario_id: userId,
-      detalle: "Aprobado por gerente", ts: new Date().toISOString(),
-    })
-    // Notify solicitante — en la app y por correo
-    const cuerpoSolicitante = `Tu ${s.tipo} de ${fmtMXN(s.monto)} fue autorizado por tu gerente. Pasa a validación de administración.`
-    try {
-      await sb.from("notificaciones").insert({
-        usuario_id: s.usuario, titulo: "Solicitud autorizada",
-        cuerpo: cuerpoSolicitante, tipo: "aprobacion",
-        leida: false, solicitud_id: id, created_at: new Date().toISOString(),
-      })
-    } catch {}
-    await notifyUsers([s.usuario], "Solicitud autorizada", cuerpoSolicitante, `/solicitudes/${id}`)
 
-    // Notify all admins — por correo y en la app
-    try {
-      const { data: admins } = await sb.from("usuarios")
-        .select("id").eq("rol","admin").eq("activo",true)
-      if (admins?.length) {
-        const solicitante = usuarios[s.usuario]
-        // Aviso por correo
-        await notifyUsers(
-          admins.map((a:any) => a.id),
-          "Nueva solicitud por validar",
-          `${solicitante?.nombre || "Usuario"} · ${fmtMXN(s.monto)} · autorizada por gerente, requiere validación de administración`,
-          "/admin/validar"
-        )
-        // In-app bell notification for each admin
-        await sb.from("notificaciones").insert(
-          admins.map((a:any) => ({
-            usuario_id: a.id,
-            titulo: "Pendiente: validación admin",
-            cuerpo: `${solicitante?.nombre || "Usuario"} · ${fmtMXN(s.monto)} · ${s.concepto}`,
-            tipo: "aprobacion",
-            leida: false,
-            solicitud_id: id,
-            created_at: new Date().toISOString(),
-          }))
-        )
-      }
-    } catch(e) { console.warn("[Notify admins]", e) }
-
+    const solicitante = usuarios[s.usuario]
+    const admins = Object.values(usuarios).filter((u: any) => u.rol === "admin" && u.activo !== false).map((u: any) => u.id)
+    // Bitácora y avisos (solicitante y administración) salen juntos, en un solo viaje
+    const registro = registrarPaso(id, "autorizado", "Aprobado por gerente", [
+      { ids: [s.usuario], titulo: "Solicitud autorizada", ruta: `/solicitudes/${id}`,
+        cuerpo: `Tu ${s.tipo} de ${fmtMXN(s.monto)} fue autorizado por tu gerente. Pasa a validación de administración.` },
+      { ids: admins, titulo: "Nueva solicitud por validar", ruta: "/admin/validar",
+        cuerpo: `${solicitante?.nombre || "Usuario"} · ${fmtMXN(s.monto)} · ${s.concepto} · autorizada por gerente, requiere validación de administración` },
+    ])
     setSolicitudes(prev => prev.filter(x => x.id !== id))
     setProcesando(null)
+    await registro
   }
 
   const rechazar = async (id: string, devolver = false) => {
     if (!motivoRechazo.trim()) { setMotivoError(true); return }
-    setProcesando(id)
-    const sb = createClient()
     const s = solicitudes.find(x => x.id === id)
+    if (!s) return
+    setProcesando(id)
+    const motivo = motivoRechazo.trim()
     const newStatus = devolver ? "devuelto" : "rechazado"
-    await sb.from("solicitudes")
+    const { error } = await createClient().from("solicitudes")
       .update({
         status: newStatus,
-        motivo_rechazo: motivoRechazo.trim(),
-        // Reset saldo_pendiente to 0 on rejected anticipos
-        ...(newStatus === "rechazado" && s?.tipo === "anticipo" ? { saldo_pendiente: 0 } : {}),
+        motivo_rechazo: motivo,
+        // Un anticipo rechazado ya no tiene saldo por comprobar
+        ...(newStatus === "rechazado" && s.tipo === "anticipo" ? { saldo_pendiente: 0 } : {}),
       })
       .eq("id", id)
-    await sb.from("bitacora").insert({
-      solicitud_id: id, accion: newStatus, usuario_id: userId,
-      detalle: (s?.tipo==="comprobacion"?"Devuelto para corrección: ":"Rechazado: ") + motivoRechazo.trim(), ts: new Date().toISOString(),
-    })
-    const tituloRechazo = devolver ? "Solicitud devuelta para corrección" : "Solicitud rechazada"
-    const cuerpoRechazo = `Tu gerente ${devolver ? "devolvió" : "rechazó"} tu ${s?.tipo || "solicitud"} de ${fmtMXN(s?.monto || 0)}: ${motivoRechazo.trim()}`
-    try {
-      await sb.from("notificaciones").insert({
-        usuario_id: s?.usuario, titulo: tituloRechazo,
-        cuerpo: cuerpoRechazo, tipo: "rechazo",
-        leida: false, solicitud_id: id, created_at: new Date().toISOString(),
-      })
-    } catch {}
-    if (s?.usuario) await notifyUsers([s.usuario], tituloRechazo, cuerpoRechazo, `/solicitudes/${id}`)
+    if (error) { setProcesando(null); await loadPendientes(); return }
+
+    const registro = registrarPaso(id, newStatus, (s.tipo === "comprobacion" ? "Devuelto para corrección: " : "Rechazado: ") + motivo, [
+      { ids: [s.usuario], tipo: "rechazo", ruta: `/solicitudes/${id}`,
+        titulo: devolver ? "Solicitud devuelta para corrección" : "Solicitud rechazada",
+        cuerpo: `Tu gerente ${devolver ? "devolvió" : "rechazó"} tu ${s.tipo} de ${fmtMXN(s.monto)}: ${motivo}` },
+    ])
     setSolicitudes(prev => prev.filter(x => x.id !== id))
     setRechazandoId(null); setMotivoRechazo(""); setProcesando(null)
+    await registro
   }
 
   const totalPendiente = solicitudes.reduce((a, s) => a + s.monto, 0)

@@ -1,7 +1,7 @@
 "use client"
 import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
-import { notifyUsers } from "@/lib/notify"
+import { registrarPaso } from "@/lib/notify"
 import { fmtMXN, fmtFecha } from "@/lib/format"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { SegmentedNav, TESORERIA_TABS } from "@/components/ui/SegmentedNav"
@@ -58,6 +58,7 @@ export default function TesoreriaLiberarPage() {
     if (!selected.size) return
     setProcesando(true)
     const sb = createClient()
+    const registros: Promise<void>[] = []
     for (const id of Array.from(selected)) {
       const s = solicitudes.find(x => x.id === id)
       if (!s) continue
@@ -68,32 +69,27 @@ export default function TesoreriaLiberarPage() {
         (s.tipo === "comprobacion" && !s.anticipoRef) || s.tipo === "reembolso"
           ? "comprobado"
           : "liberado"
-      await sb.from("solicitudes").update({ status: newStatus }).eq("id", id)
+      const { error } = await sb.from("solicitudes").update({ status: newStatus }).eq("id", id)
+      if (error) continue
+      // Bitácora y aviso al solicitante salen juntos y de inmediato, en un solo viaje
+      registros.push(registrarPaso(id, newStatus, "Liberado por tesorería", [
+        { ids: [s.usuario], titulo: "Pago liberado", tipo: "liberacion", ruta: `/solicitudes/${id}`,
+          cuerpo: `Tesorería liberó el pago de tu ${s.tipo} de ${fmtMXN(s.monto)}.` },
+      ]))
       if (s.tipo === "comprobacion" && s.anticipoRef) {
-        const { data: comps } = await sb.from("solicitudes")
-          .select("monto").eq("anticipo_ref", s.anticipoRef).in("status",["liberado","comprobado"])
-        const { data: ant } = await sb.from("solicitudes").select("monto").eq("id", s.anticipoRef).single()
+        // Al pagar una comprobación se recalcula el saldo del anticipo que comprueba
+        const [{ data: comps }, { data: ant }] = await Promise.all([
+          sb.from("solicitudes").select("monto").eq("anticipo_ref", s.anticipoRef).in("status",["liberado","comprobado"]).neq("id", id),
+          sb.from("solicitudes").select("monto").eq("id", s.anticipoRef).single(),
+        ])
         if (ant) {
           const totalComp = (comps||[]).reduce((a:number,c:any)=>a+parseFloat(c.monto),0) + s.monto
           const saldo = Math.max(0, parseFloat(ant.monto) - totalComp)
           await sb.from("solicitudes").update({ saldo_pendiente: saldo, status: saldo<=0?"comprobado":"parcial" }).eq("id", s.anticipoRef)
         }
       }
-      await sb.from("bitacora").insert({
-        solicitud_id: id, accion: newStatus, usuario_id: userId,
-        detalle: "Liberado por tesorería", ts: new Date().toISOString(),
-      })
-      // Notificar al solicitante — en la app y por correo
-      const cuerpoSolicitante = `Tesorería liberó el pago de tu ${s.tipo} de ${fmtMXN(s.monto)}.`
-      try {
-        await sb.from("notificaciones").insert({
-          usuario_id: s.usuario, titulo: "Pago liberado",
-          cuerpo: cuerpoSolicitante, tipo: "liberacion",
-          leida: false, solicitud_id: id, created_at: new Date().toISOString(),
-        })
-      } catch {}
-      await notifyUsers([s.usuario], "Pago liberado", cuerpoSolicitante, `/solicitudes/${id}`)
     }
+    await Promise.all(registros)
     await load(); setSelected(new Set()); setProcesando(false)
   }
 
