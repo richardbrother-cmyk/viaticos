@@ -93,6 +93,14 @@ En Administración → Usuarios:
 - Primero se revisa el archivo completo y se muestran los problemas con su número de fila. Si hay uno solo, no se guarda nada.
 - En Excel hay que guardar como "CSV UTF-8 (delimitado por comas)" y dar formato de Texto a las columnas de número de empleado y CLABE.
 
+## Administradores por división
+
+En Administración → Usuarios → Editar, a un usuario con rol admin se le pueden marcar las **divisiones que autoriza y valida** (columna `divisiones_admin`, códigos separados por coma). Sin marcar ninguna atiende todas. Con divisiones asignadas, a ese administrador solo le llegan los avisos de las solicitudes de esas divisiones, solo las ve en Validar y en Por aprobar, y el servidor rechaza que autorice o valide las de otra división. La división de una solicitud es la del solicitante. Si ninguna persona tiene asignada una división, el aviso llega a todos los administradores para que no se pierda.
+
+## Pólizas capturadas en SAP
+
+En Pólizas, cada póliza tiene la casilla **Capturada en SAP** y un campo para el número de documento. Al marcarla se guarda el documento, quién la capturó y cuándo (columnas `poliza_sap`, `poliza_capturada_por` y `poliza_capturada_at` de la solicitud) y queda en la línea de tiempo. Se puede filtrar por pendientes o capturadas, y el CSV incluye ambas columnas. Puede marcar quien tenga rol contador o admin, o el permiso de acceso a pólizas.
+
 ## Saldos iniciales
 
 Para arrancar con los anticipos que ya se habían entregado antes de usar el sistema. En Tesorería → Deudores, el rol admin tiene el botón **Saldos iniciales**, que carga un CSV con una fila por anticipo pendiente: número de empleado, saldo por comprobar, fecha, concepto y referencia (layout en `plantillas/layout_saldos_iniciales.csv`).

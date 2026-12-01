@@ -286,6 +286,51 @@ describe("corrección de la cuenta contable de un comprobante", () => {
   })
 })
 
+describe("alcance de un administrador por división", () => {
+  // Úrsula es de la división 4105 y Carlos de la 4106
+  const poner = (id: string, status: string) => q({ table: "solicitudes", op: "update", values: { status }, filters: [eq("id", id)], returning: true })
+  const asignar = (divs: string | null) => q({ table: "usuarios", op: "update", values: { divisiones_admin: divs }, filters: [eq("id", "admin")], returning: true })
+
+  it("con divisiones asignadas solo autoriza y valida las de esas divisiones", () => {
+    como("admin")
+    expect(asignar("4106").data[0].divisiones_admin).toBe("4106")
+    expect(poner("ANT-2026-1003", "validado").data[0].status).toBe("validado")   // Carlos, 4106
+    expect(poner("ANT-2026-1001", "autorizado").error.message).toMatch(/división 4105, que no tienes asignada \(4106\)/) // Úrsula, 4105
+    expect(store.rows("solicitudes").find(x => x.id === "ANT-2026-1001")!.status).toBe("solicitado")
+    expect(q({ table: "solicitudes", op: "select", select: "id" }).data).toHaveLength(8) // consultar, sigue viendo todo
+    asignar("4105,4106"); expect(poner("ANT-2026-1001", "autorizado").error).toBeNull()
+    asignar(null); expect(poner("ANT-2026-1004", "liberado").error).toBeNull() // sin asignar atiende todas
+  })
+  it("solo se asignan divisiones que existen, y solo a administradores", () => {
+    como("admin")
+    expect(asignar("4105, 9999").error.message).toMatch(/No existe la división 9999/)
+    expect(q({ table: "usuarios", op: "update", values: { divisiones_admin: "4105" }, filters: [eq("id", "gerente")] }).error).toBeTruthy()
+  })
+})
+
+describe("pólizas capturadas en SAP", () => {
+  const marcar = (solicitudId: string, capturada: boolean, documento = "") => llamar("marcarPoliza", { solicitudId, capturada, documento })
+  it("contabilidad marca la póliza con su documento, lo corrige y lo desmarca; todo queda en bitácora", () => {
+    como("contador")
+    expect(() => marcar("ANT-2026-1005", true)).toThrow(/número de documento/)
+    expect(marcar("ANT-2026-1005", true, " 5100001234 ")).toMatchObject({ poliza_sap: "5100001234", poliza_capturada_por: "contador", por: "Conrado Contador" })
+    expect(store.rows("solicitudes").find(x => x.id === "ANT-2026-1005")).toMatchObject({ poliza_sap: "5100001234", status: "liberado", saldo_pendiente: 9000 })
+    marcar("ANT-2026-1005", true, "5100009999")
+    expect(store.rows("bitacora").at(-1)).toMatchObject({ accion: "poliza_capturada", usuario_id: "contador", detalle: "Póliza capturada en SAP · documento 5100009999 (antes 5100001234)" })
+    expect(marcar("ANT-2026-1005", false).poliza_sap).toBeNull()
+    expect(store.rows("solicitudes").find(x => x.id === "ANT-2026-1005")!.poliza_capturada_por).toBeNull()
+    expect(store.rows("bitacora").at(-1)!.accion).toBe("poliza_desmarcada")
+  })
+  it("solo quien tiene acceso a pólizas puede marcar, y nadie altera la marca por otra vía", () => {
+    como("usuario"); expect(() => marcar("ANT-2026-1005", true, "1")).toThrow(/No tienes acceso a pólizas/)
+    expect(q({ table: "solicitudes", op: "update", values: { poliza_sap: "999" }, filters: [eq("id", "ANT-2026-1005")] }).error).toBeTruthy()
+    como("gerente"); expect(() => marcar("ANT-2026-1005", true, "1")).toThrow(/No tienes acceso/)
+    como("admin"); q({ table: "usuarios", op: "update", values: { acceso_polizas: true }, filters: [eq("id", "colaborador")] })
+    como("colaborador"); expect(marcar("ANT-2026-1005", true, "77").poliza_sap).toBe("77") // con el permiso individual sí
+    como("tesoreria"); expect(q({ table: "solicitudes", op: "update", values: { poliza_sap: "0" }, filters: [eq("id", "ANT-2026-1005")] }).error).toBeTruthy()
+  })
+})
+
 describe("acciones", () => {
   it("alta y baja de usuarios solo para administración", () => {
     expect(() => llamar("adminUsuarios", { accion: "createUser", body: { numero_empleado: "E1", nombre: "N", email: "n@demo.test", rol: "usuario" } })).toThrow(/No autorizado/)

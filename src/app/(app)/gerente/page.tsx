@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client"
 import { fmtMXN, fmtFecha } from "@/lib/format"
 import { registrarPaso } from "@/lib/notify"
 import { sesion } from "@/lib/sesion"
+import { adminsPara, adminCubre, divisionesDe } from "../../../../server/core/negocio"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { CheckCircle2, Check, RefreshCw, RotateCcw, Inbox, Banknote, Clock } from "lucide-react"
@@ -25,6 +26,7 @@ export default function GerenteBandejaPage() {
   const [rechazandoId, setRechazandoId] = useState<string | null>(null)
   const [userId, setUserId] = useState<string | null>(null)
   const [rol, setRol] = useState<string>("")
+  const [alcance, setAlcance] = useState<string[]>([])
 
   const loadPendientes = useCallback(async () => {
     const sb = createClient()
@@ -38,7 +40,7 @@ export default function GerenteBandejaPage() {
     setRol(userRol)
 
     // Load all users map for name lookup
-    const { data: usrData } = await sb.from("usuarios").select("id, nombre, iniciales, rol, activo, administrado_por")
+    const { data: usrData } = await sb.from("usuarios").select("id, nombre, iniciales, rol, activo, administrado_por, division, gerente_id, divisiones_admin")
     const usrMap: Record<string,any> = {}
     ;(usrData||[]).forEach((u:any) => { usrMap[u.id] = u })
     setUsuarios(usrMap)
@@ -57,7 +59,11 @@ export default function GerenteBandejaPage() {
     }
 
     const { data } = await query
-    const mapped: Solicitud[] = (data || []).map((s: any) => ({
+    // Un administrador con divisiones asignadas ve las de esas divisiones y las de su propio equipo
+    const yoRow = usrMap[user.id]
+    const visibles = (data || []).filter((s: any) => userRol !== "admin" || usrMap[s.usuario_id]?.gerente_id === user.id || adminCubre(yoRow, usrMap[s.usuario_id]?.division))
+    setAlcance(userRol === "admin" ? divisionesDe(yoRow) : [])
+    const mapped: Solicitud[] = visibles.map((s: any) => ({
       id: s.id, tipo: s.tipo, concepto: s.concepto, usuario: s.usuario_id,
       monto: parseFloat(s.monto) || 0, fecha: new Date(s.fecha),
       status: s.status, saldoPendiente: parseFloat(s.saldo_pendiente) || 0, cfdi: [],
@@ -79,7 +85,8 @@ export default function GerenteBandejaPage() {
     if (error) { setProcesando(null); await loadPendientes(); return }
 
     const solicitante = usuarios[s.usuario]
-    const admins = Object.values(usuarios).filter((u: any) => u.rol === "admin" && u.activo !== false).map((u: any) => u.id)
+    // Se avisa a los administradores que tienen asignada la división del solicitante
+    const admins = adminsPara(Object.values(usuarios).filter((u: any) => u.rol === "admin" && u.activo !== false), solicitante?.division).map((u: any) => u.id)
     // Bitácora y avisos (solicitante y administración) salen juntos, en un solo viaje
     const registro = registrarPaso(id, "autorizado", "Aprobado por gerente", [
       { ids: [s.usuario], titulo: "Solicitud autorizada", ruta: `/solicitudes/${id}`,
@@ -129,7 +136,7 @@ export default function GerenteBandejaPage() {
       <div className="page-head">
         <div>
           <h1 className="page-title">Por aprobar</h1>
-          <div className="page-sub">{solicitudes.length} solicitudes pendientes</div>
+          <div className="page-sub">{solicitudes.length} solicitudes pendientes{alcance.length > 0 && ` · división ${alcance.join(", ")} y tu equipo`}</div>
         </div>
         <button className="btn ghost" onClick={loadPendientes}><RefreshCw size={15} strokeWidth={2}/> Actualizar</button>
       </div>

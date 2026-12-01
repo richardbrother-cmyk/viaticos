@@ -6,6 +6,7 @@ import { fmtMXN, fmtFecha } from "@/lib/format"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { registrarPaso } from "@/lib/notify"
 import { sesion } from "@/lib/sesion"
+import { adminCubre, divisionesDe } from "../../../../../server/core/negocio"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { CheckCircle2, Check, RefreshCw, Inbox, Banknote, Clock } from "lucide-react"
 import { StatCards } from "@/components/ui/StatCards"
@@ -23,6 +24,7 @@ export default function AdminValidarPage() {
   const [motivo,      setMotivo]      = useState("")
   const [motivoError, setMotivoError] = useState(false)
   const [userId,      setUserId]      = useState<string|null>(null)
+  const [alcance,     setAlcance]     = useState<string[]>([])
 
   const load = useCallback(async () => {
     const sb = createClient()
@@ -34,12 +36,15 @@ export default function AdminValidarPage() {
         .select("id,tipo,concepto,monto,fecha,status,usuario_id,saldo_pendiente")
         .eq("status","autorizado")
         .order("fecha",{ascending:true}),
-      sb.from("usuarios").select("id,nombre,iniciales,rol,activo,gerente_id,administrado_por"),
+      sb.from("usuarios").select("id,nombre,iniciales,rol,activo,gerente_id,administrado_por,division,divisiones_admin"),
     ])
     const map: Record<string,any> = {}
     ;(usrRes.data||[]).forEach((u:any)=>{ map[u.id]=u })
     setUsuarios(map)
-    setSolicitudes((solRes.data||[]).map((s:any)=>({
+    // Con divisiones asignadas, solo se muestran las solicitudes de esas divisiones
+    const yoRow = map[user.id]
+    setAlcance(divisionesDe(yoRow))
+    setSolicitudes((solRes.data||[]).filter((s:any)=>adminCubre(yoRow, map[s.usuario_id]?.division)).map((s:any)=>({
       id:s.id,tipo:s.tipo,concepto:s.concepto,usuario:s.usuario_id,
       monto:parseFloat(s.monto)||0,fecha:new Date(s.fecha),
       status:s.status,saldoPendiente:parseFloat(s.saldo_pendiente)||0,cfdi:[],
@@ -108,7 +113,7 @@ export default function AdminValidarPage() {
       <div className="page-head">
         <div>
           <h1 className="page-title">Validación Admin</h1>
-          <div className="page-sub">Aprobación final antes de tesorería · {solicitudes.length} pendientes</div>
+          <div className="page-sub">Aprobación final antes de tesorería · {solicitudes.length} pendientes{alcance.length > 0 && ` · ${alcance.length === 1 ? "división" : "divisiones"} ${alcance.join(", ")}`}</div>
         </div>
         <button className="btn ghost" onClick={load}><RefreshCw size={15} strokeWidth={2}/> Actualizar</button>
       </div>

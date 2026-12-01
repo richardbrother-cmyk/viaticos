@@ -3,6 +3,7 @@
 import { enviarAvisos } from "@/lib/api"
 import { createClient } from "@/lib/supabase/client"
 import { sesion } from "@/lib/sesion"
+import { adminsPara } from "../../server/core/negocio"
 
 export async function notifyUsers(userIds: string[], title: string, body: string, path = "/dashboard") {
   if (!userIds.length) return
@@ -45,8 +46,10 @@ export async function quienAutoriza(gerenteId: string | null | undefined, solici
     const { data: g } = await sb.from("usuarios").select("id, activo").eq("id", gerenteId).maybeSingle()
     if (g && g.activo !== false) return [g.id]
   }
-  const { data: admins } = await sb.from("usuarios").select("id").eq("rol", "admin").eq("activo", true)
-  return (admins || []).map((a: any) => a.id).filter((id: string) => id !== solicitanteId && id !== quienCaptura)
+  const { data: admins } = await sb.from("usuarios").select("id, divisiones_admin").eq("rol", "admin").eq("activo", true)
+  // Solo los administradores que tienen asignada la división del solicitante
+  const candidatos = (admins || []).filter((a: any) => a.id !== solicitanteId && a.id !== quienCaptura)
+  return adminsPara(candidatos, sesion()?.usuario?.division).map((a: any) => a.id)
 }
 
 export interface AvisoPaso { ids: string[]; titulo: string; cuerpo: string; ruta: string; tipo?: string }

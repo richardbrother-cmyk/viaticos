@@ -6,7 +6,7 @@
 
 import type { Platform, Store } from "./platform"
 import { SCHEMA, RELS, TABLAS_PUBLICAS, type Row } from "./schema"
-import { anticiposSinComprobar, mensajeAnticipoBloqueado } from "./negocio"
+import { anticiposSinComprobar, mensajeAnticipoBloqueado, adminCubre, divisionesDe } from "./negocio"
 
 export interface Filtro { col: string; op: string; val: any; neg?: boolean }
 export interface Consulta {
@@ -135,6 +135,13 @@ const Reglas = {
       // El número de empleado no se repite
       if (despues.numero_empleado && c.store.rows("usuarios").some(u => u.id !== antes.id && String(u.numero_empleado || "").trim() === String(despues.numero_empleado).trim()))
         throw new ErrorApp(`Ya existe un usuario con el número de empleado ${despues.numero_empleado}`, "23505")
+      // Las divisiones asignadas solo tienen sentido en un administrador, y deben existir
+      if (despues.divisiones_admin) {
+        if (despues.rol !== "admin" && despues.rol !== "demo") return false
+        const validas = new Set(c.store.rows("divisiones").map(d => String(d.codigo)))
+        const mal = divisionesDe(despues).filter(d => !validas.has(d))
+        if (mal.length) throw new ErrorApp(`No existe la división ${mal.join(", ")}`, "23503")
+      }
       // Solo se administra a quien no tiene correo, y lo administra alguien que sí entra a la app
       if (despues.administrado_por) {
         const adm = c.porId("usuarios").get(String(despues.administrado_por))
@@ -152,6 +159,13 @@ const Reglas = {
       const dueno = c.porId("usuarios").get(String(antes.usuario_id))
       if (despues.status !== antes.status && ["autorizado", "validado"].includes(despues.status)
         && dueno?.administrado_por && dueno.administrado_por === c.realId) return false
+      // El registro de captura de la póliza solo cambia por su propia acción (marcarPoliza)
+      if (despues.poliza_sap !== antes.poliza_sap || despues.poliza_capturada_por !== antes.poliza_capturada_por || despues.poliza_capturada_at !== antes.poliza_capturada_at) return false
+      // Un administrador con divisiones asignadas solo autoriza y valida las de esas divisiones
+      // (salvo que sea el gerente directo de la persona)
+      if (c.esAdmin && despues.status !== antes.status && ["autorizado", "validado"].includes(despues.status)
+        && !c.esMiEquipo(antes.usuario_id) && !adminCubre(c.yo, dueno?.division))
+        throw new ErrorApp(`Esta solicitud es de la división ${dueno?.division || "sin división"}, que no tienes asignada (${divisionesDe(c.yo).join(", ")})`, "42501")
       // El solicitante no puede aprobarse a sí mismo: los estados de aprobación
       // solo los ponen gerente, administración o tesorería.
       if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false

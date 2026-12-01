@@ -36,6 +36,8 @@ const ACCIONES: Record<string, { label: string; icon: LucideIcon; tone: Tone }> 
   devuelto:    { label: "Devuelta para corrección",   icon: RotateCcw,     tone: "warn" },
   corregido:   { label: "Corregida y reenviada",      icon: Pencil,        tone: "accent" },
   cierre:      { label: "Cierre con depósito",        icon: Landmark,      tone: "blue" },
+  poliza_capturada: { label: "Póliza capturada en SAP", icon: CheckCircle2, tone: "success" },
+  poliza_desmarcada:{ label: "Póliza desmarcada",        icon: RotateCcw,   tone: "neutral" },
   cuenta_corregida: { label: "Cuenta contable corregida", icon: Pencil,  tone: "violet" },
   comentario:  { label: "Comentario",                 icon: MessageSquare, tone: "neutral" },
 }

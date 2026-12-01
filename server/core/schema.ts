@@ -21,7 +21,7 @@ export const SCHEMA: Record<string, TableDef> = {
     pk: "id",
     cols: {
       id: "s", numero_empleado: "s", nombre: "s", iniciales: "s", correo: "s", rol: "s", centro_id: "s", gerente_id: "s",
-      division: "s", clabe: "s", banco: "s", activo: "b", notif_correo: "b", administrado_por: "s", acceso_polizas: "b",
+      division: "s", clabe: "s", banco: "s", activo: "b", notif_correo: "b", administrado_por: "s", acceso_polizas: "b", divisiones_admin: "s",
       suplente_id: "s", suplente_desde: "s", suplente_hasta: "s", created_at: "s",
     },
     defaults: { id: "uuid", activo: true, notif_correo: true, acceso_polizas: false, created_at: "now" },
@@ -56,6 +56,7 @@ export const SCHEMA: Record<string, TableDef> = {
     cols: {
       id: "s", tipo: "s", concepto: "s", usuario_id: "s", monto: "n", status: "s", saldo_pendiente: "n",
       anticipo_ref: "s", motivo_rechazo: "s", notas: "s", comprobantes: "n", centro_id: "s", division: "s", capturado_por: "s", origen: "s", anticipo_ref_externo: "s",
+      poliza_sap: "s", poliza_capturada_por: "s", poliza_capturada_at: "s",
       fecha: "s", created_at: "s",
     },
     defaults: { saldo_pendiente: 0, comprobantes: 0, fecha: "now", created_at: "now" },

@@ -11,6 +11,9 @@ import { useCatalogos } from "@/hooks/useCatalogos"
 import type { Solicitud, PolizaLinea } from "@/types"
 import { Search, Download, CheckCircle2, AlertTriangle, ChevronUp, ChevronDown } from "lucide-react"
 import { StatCards } from "@/components/ui/StatCards"
+import { marcarPoliza } from "@/lib/api"
+import { fmtFecha } from "@/lib/format"
+import { Toast } from "@/components/ui/Toast"
 import { SkeletonList } from "@/components/ui/Skeleton"
 
 export default function ContadorPolizasPage() {
@@ -19,6 +22,32 @@ export default function ContadorPolizasPage() {
   const [loadingData, setLoadingData] = useState(true)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [visor, setVisor] = useState<ArchivoVisor[] | null>(null)
+  // Captura en SAP por folio de solicitud: número de documento, quién y cuándo
+  const [capturas, setCapturas] = useState<Record<string, { doc: string; por: string | null; at: string | null }>>({})
+  const [filtroCaptura, setFiltroCaptura] = useState<"todas" | "pendientes" | "capturadas">("todas")
+  const [docs, setDocs] = useState<Record<string, string>>({})
+  const [marcando, setMarcando] = useState<string | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const aviso = (m: string) => { setToast(m); setTimeout(() => setToast(null), 4500) }
+
+  const marcar = async (folio: string, capturada: boolean) => {
+    if (marcando) return
+    const doc = (docs[folio] ?? capturas[folio]?.doc ?? "").trim()
+    if (capturada && !doc) { aviso("⚠ Escribe el número de documento de SAP"); return }
+    setMarcando(folio)
+    try {
+      const r = await marcarPoliza(folio, capturada, doc)
+      setCapturas(prev => {
+        const n = { ...prev }
+        if (r.poliza_sap) n[folio] = { doc: r.poliza_sap, por: r.por, at: r.poliza_capturada_at }
+        else delete n[folio]
+        return n
+      })
+      setDocs(prev => { const n = { ...prev }; delete n[folio]; return n })
+      aviso(capturada ? `✓ ${folio} marcada como capturada · documento ${doc}` : `${folio} quedó como pendiente de capturar`)
+    } catch (e) { aviso(`⚠ ${(e as Error).message}`) }
+    setMarcando(null)
+  }
 
   const hoy = new Date()
   const primerDiaMes = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-01`
@@ -53,6 +82,9 @@ export default function ContadorPolizasPage() {
             cuenta: i.cuenta, desc: i.descripcion, monto: parseFloat(i.monto) || 0,
           })),
         }))
+        const cap: Record<string, { doc: string; por: string | null; at: string | null }> = {}
+        ;(data || []).forEach((s: any) => { if (s.poliza_sap) cap[s.id] = { doc: s.poliza_sap, por: s.poliza_capturada_por || null, at: s.poliza_capturada_at || null } })
+        setCapturas(cap)
         setSolicitudes(mapped)
         setLoadingData(false)
       })
@@ -68,14 +100,18 @@ export default function ContadorPolizasPage() {
     }))
     return { anticipos: generar("anticipos"), gastos: generar("gastos") }
   }, [solicitudes, usuarios, centros, catalogoGastos, fechaIni, fechaFin, centro, loaded, loadingData])
-  const polizas = porGrupo[grupo]
+  const delGrupo = porGrupo[grupo]
+  const polizas = delGrupo.filter(p => filtroCaptura === "todas" || (filtroCaptura === "capturadas") === !!capturas[p.folio || ""])
+  const nCapturadas = delGrupo.filter(p => capturas[p.folio || ""]).length
+  const nombreDe = (id: string | null) => usuarios.find(u => u.id === id)?.nombre || null
 
   const exportarCSV = () => {
-    const headers = ["Póliza","Folio","Fecha","Centro","División","Cuenta","Nombre Cuenta","T/D","Debe","Haber","Concepto","Proveedor"]
+    const headers = ["Póliza","Folio","Fecha","Centro","División","Cuenta","Nombre Cuenta","T/D","Debe","Haber","Concepto","Proveedor","Capturada","Documento SAP"]
     const rows = polizas.flatMap(p => p.movs.map((l: PolizaLinea) => [
       l.poliza, l.folio, l.fecha, l.centro, l.division,
       l.cuenta, l.nombreCuenta, l.tipo === "C" ? "Cargo" : "Abono",
       l.debe || "", l.haber || "", l.concepto, l.proveedor,
+      capturas[l.folio] ? "Sí" : "No", capturas[l.folio]?.doc || "",
     ]))
     const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(",")).join("\n")
     const a = document.createElement("a")
@@ -117,6 +153,14 @@ export default function ContadorPolizasPage() {
             </select>
           </div>
           <div>
+            <label style={{ fontSize: 11, color: "var(--text-3)", display: "block", marginBottom: 4 }}>Captura en SAP</label>
+            <select className="select" aria-label="Captura en SAP" value={filtroCaptura} onChange={e => { setFiltroCaptura(e.target.value as any); setExpanded(null) }} style={{ width: 200 }}>
+              <option value="todas">Todas · {delGrupo.length}</option>
+              <option value="pendientes">Pendientes de capturar · {delGrupo.length - nCapturadas}</option>
+              <option value="capturadas">Capturadas · {nCapturadas}</option>
+            </select>
+          </div>
+          <div>
             <label style={{ fontSize: 11, color: "var(--text-3)", display: "block", marginBottom: 4 }}>Tipo de póliza</label>
             <div className="segmented" role="group" aria-label="Tipo de póliza">
               {([["anticipos", "Anticipos"], ["gastos", "Comprobaciones y reembolsos"]] as [GrupoPoliza, string][]).map(([g, etiqueta]) => (
@@ -135,6 +179,7 @@ export default function ContadorPolizasPage() {
           { label: "Pólizas", value: polizas.length },
           { label: "Total debe", value: fmtMXN(polizas.reduce((a, p) => a + p.debe, 0)) },
           { label: "Total haber", value: fmtMXN(polizas.reduce((a, p) => a + p.haber, 0)) },
+          { label: "Capturadas en SAP", value: `${nCapturadas} de ${delGrupo.length}`, color: delGrupo.length > 0 && nCapturadas === delGrupo.length ? "var(--success)" : undefined },
         ]}/>
       )}
 
@@ -143,13 +188,15 @@ export default function ContadorPolizasPage() {
         <SkeletonList rows={5}/>
       ) : polizas.length === 0 ? (
         <div className="card" style={{ padding: 40, textAlign: "center", color: "var(--text-3)" }}>
-          Sin pólizas de {grupo === "anticipos" ? "anticipos" : "comprobaciones y reembolsos"} en el período seleccionado
+          Sin pólizas{filtroCaptura === "pendientes" ? " pendientes" : filtroCaptura === "capturadas" ? " capturadas" : ""} de {grupo === "anticipos" ? "anticipos" : "comprobaciones y reembolsos"} en el período seleccionado
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {polizas.map(p => {
             const cuadrada = Math.abs(p.debe - p.haber) < 0.01
             const isOpen = expanded === p.ref
+            const folio = p.folio || ""
+            const cap = capturas[folio]
             return (
               <div key={p.ref} className="card" style={{ padding: 0, overflow: "auto" }}>
                 {/* Header */}
@@ -169,7 +216,38 @@ export default function ContadorPolizasPage() {
                       ? <><CheckCircle2 size={14} strokeWidth={2} style={{ verticalAlign: "-0.15em" }}/> Cuadrada</>
                       : <><AlertTriangle size={14} strokeWidth={2} style={{ verticalAlign: "-0.15em" }}/> Descuadrada</>}
                   </span>
+                  {cap && (
+                    <span title={`Capturada${cap.por ? " por " + (nombreDe(cap.por) || cap.por) : ""}${cap.at ? " el " + fmtFecha(cap.at) : ""}`}
+                      style={{ fontSize: 10, padding: "2px 8px", borderRadius: 10, fontWeight: 600, background: "var(--accent-soft)", color: "var(--accent)", whiteSpace: "nowrap" }}>
+                      <CheckCircle2 size={14} strokeWidth={2} style={{ verticalAlign: "-0.15em" }}/> SAP {cap.doc}
+                    </span>
+                  )}
                   <span style={{ color: "var(--text-3)", display: "inline-flex" }}>{isOpen ? <ChevronUp size={12}/> : <ChevronDown size={12}/>}</span>
+                </div>
+
+                {/* Captura en SAP */}
+                <div style={{ padding: "10px 16px", borderTop: "1px solid var(--border)", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", background: cap ? "var(--accent-soft)" : "transparent" }}>
+                  <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
+                    <input type="checkbox" checked={!!cap} disabled={marcando === folio}
+                      aria-label={`Póliza de ${folio} capturada en SAP`}
+                      onChange={e => marcar(folio, e.target.checked)} style={{ width: 18, height: 18 }}/>
+                    Capturada en SAP
+                  </label>
+                  <input className="input mono" placeholder="No. de documento SAP" aria-label={`Documento SAP de ${folio}`}
+                    value={docs[folio] ?? cap?.doc ?? ""} disabled={marcando === folio}
+                    onChange={e => setDocs(prev => ({ ...prev, [folio]: e.target.value }))}
+                    onKeyDown={e => { if (e.key === "Enter") marcar(folio, true) }}
+                    style={{ width: 200, fontSize: 13 }}/>
+                  {(!cap || (docs[folio] !== undefined && docs[folio].trim() !== cap.doc)) && (
+                    <button type="button" className="btn sm primary" disabled={marcando === folio || !(docs[folio] ?? "").trim()} onClick={() => marcar(folio, true)}>
+                      {marcando === folio ? "Guardando…" : cap ? "Actualizar documento" : "Marcar capturada"}
+                    </button>
+                  )}
+                  {cap && (
+                    <span style={{ fontSize: 12, color: "var(--text-2)" }}>
+                      {cap.por ? `Por ${nombreDe(cap.por) || cap.por}` : ""}{cap.at ? ` · ${fmtFecha(cap.at)}` : ""}
+                    </span>
+                  )}
                 </div>
 
                 {/* Movimientos */}
@@ -245,6 +323,7 @@ export default function ContadorPolizasPage() {
           })}
         </div>
       )}
+      <Toast message={toast}/>
       {visor && <VisorArchivos archivos={visor} inicial={0} onClose={() => setVisor(null)}/>}
     </>
   )

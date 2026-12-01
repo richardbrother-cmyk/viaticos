@@ -72,7 +72,7 @@ function adminUsuarios(c: Ctx, a: { accion: string; body: Row }) {
       centro_id: body.centro_id ?? body.centro ?? null,
       gerente_id: body.gerente_id ?? body.gerente ?? null,
       division: body.division ?? null,
-      clabe: null, banco: null, activo: true, notif_correo: true, acceso_polizas: !administrado_por && body.acceso_polizas === true,
+      clabe: null, banco: null, activo: true, notif_correo: true, acceso_polizas: !administrado_por && body.acceso_polizas === true, divisiones_admin: null,
       suplente_id: null, suplente_desde: null, suplente_hasta: null,
       created_at: c.p.now().toISOString(),
     }])
@@ -170,6 +170,32 @@ function zipComprobantes(c: Ctx, a: { solicitudId: string }) {
   if (previos.length) c.store.remove("archivos", previos)
   c.store.insert("archivos", [{ id: zip.ref, ruta: `descargas/${nombre}`, nombre, usuario_id: c.realId, created_at: c.p.now().toISOString() }])
   return { url: zip.url, nombre, archivos: lista.length }
+}
+
+// ── Captura de pólizas en SAP ────────────────────────────────────────────────
+/** Marca la póliza de una solicitud como capturada, con el número de documento que dio SAP, o la desmarca. */
+function marcarPoliza(c: Ctx, a: { solicitudId: string; documento?: string; capturada: boolean }) {
+  exigir(c)
+  if (!(["admin", "demo", "contador"].includes(c.rol) || c.yo!.acceso_polizas === true)) throw new ErrorAccion("No tienes acceso a pólizas")
+  const filas = c.store.rows("solicitudes")
+  const idx = filas.findIndex(s => s.id === a.solicitudId)
+  if (idx < 0) throw new ErrorAccion("No encontramos esa solicitud")
+  const documento = String(a.documento ?? "").trim().slice(0, 40)
+  if (a.capturada && !documento) throw new ErrorAccion("Escribe el número de documento de SAP")
+  const ahora = c.p.now().toISOString()
+  const antes = filas[idx]
+  const fila = a.capturada
+    ? { ...antes, poliza_sap: documento, poliza_capturada_por: c.realId, poliza_capturada_at: ahora }
+    : { ...antes, poliza_sap: null, poliza_capturada_por: null, poliza_capturada_at: null }
+  c.store.update("solicitudes", [{ idx, fila }])
+  c.store.insert("bitacora", [{
+    id: c.p.uuid(), solicitud_id: antes.id, accion: a.capturada ? "poliza_capturada" : "poliza_desmarcada", usuario_id: c.realId, ts: ahora,
+    detalle: a.capturada
+      ? `Póliza capturada en SAP · documento ${documento}${antes.poliza_sap && antes.poliza_sap !== documento ? ` (antes ${antes.poliza_sap})` : ""}`
+      : `Se quitó la marca de póliza capturada${antes.poliza_sap ? ` (documento ${antes.poliza_sap})` : ""}`,
+  }])
+  c.invalidar("solicitudes")
+  return { poliza_sap: fila.poliza_sap, poliza_capturada_por: fila.poliza_capturada_por, poliza_capturada_at: fila.poliza_capturada_at, por: a.capturada ? c.real!.nombre : null }
 }
 
 function borrarArchivos(c: Ctx, a: { refs: string[] }) {
@@ -284,7 +310,7 @@ export interface Peticion { fn: string; args?: any; como?: string | null }
 export interface Respuesta { data?: any; error?: string }
 
 const ACCIONES: Record<string, (c: Ctx, a: any) => any> = {
-  boot, adminUsuarios, preferenciaCorreo, subir, urlsDeArchivos, borrarArchivos, zipComprobantes, avisar, validarSat,
+  boot, adminUsuarios, preferenciaCorreo, subir, urlsDeArchivos, borrarArchivos, zipComprobantes, marcarPoliza, avisar, validarSat,
   importarSaldos: (c, a) => { try { return importarSaldos(c, a) } catch (e: any) { throw new ErrorAccion(e?.message || String(e)) } },
   importarUsuarios: (c, a) => { try { return importarUsuarios(c, a) } catch (e: any) { throw new ErrorAccion(e?.message || String(e)) } },
 }

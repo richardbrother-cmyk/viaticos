@@ -11,7 +11,7 @@ import type { Row } from "./schema"
 
 export const COLUMNAS_USUARIOS = [
   "numero_empleado", "nombre", "correo", "rol", "centro", "division",
-  "gerente_numero_empleado", "administrado_por_numero_empleado", "clabe", "banco", "acceso_polizas", "activo",
+  "gerente_numero_empleado", "administrado_por_numero_empleado", "clabe", "banco", "acceso_polizas", "divisiones_admin", "activo",
 ] as const
 
 const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"]
@@ -124,6 +124,11 @@ export function importarUsuarios(c: Ctx, a: { filas: Row[]; aplicar?: boolean })
     if (activo === null) err(i, 'activo debe ser "si" o "no"')
     if (acceso && administrado_por) err(i, "Una persona sin correo no puede tener acceso a pólizas")
 
+    // Divisiones que valida un administrador (vacío = todas). Si la columna no viene, se conserva lo que tenía
+    const divs = f.divisiones_admin === undefined ? txt(actual?.divisiones_admin) : txt(f.divisiones_admin).split(/[,;|\s]+/).filter(Boolean).join(",")
+    if (divs && rol !== "admin") err(i, "divisiones_admin solo aplica a usuarios con rol admin")
+    else if (divs && divisiones.size) { const mal = divs.split(",").filter(d => !divisiones.has(d)); if (mal.length) err(i, `No existe la división ${mal.join(", ")} indicada en divisiones_admin`) }
+
     // Quien hace la carga no puede quitarse a sí mismo el acceso de administración
     if (actual && actual.id === c.realId && (rol !== "admin" || activo === false)) err(i, "No puedes quitarte el rol admin ni desactivarte en una carga masiva")
 
@@ -132,7 +137,7 @@ export function importarUsuarios(c: Ctx, a: { filas: Row[]; aplicar?: boolean })
       id: p.id, numero_empleado: numero, nombre, iniciales: iniciales(nombre), correo: administrado_por ? null : correo || null,
       rol, centro_id: centro || null, division: division || null, gerente_id, administrado_por,
       clabe: clabe || (actual ? actual.clabe ?? null : null), banco: txt(f.banco) || (actual ? actual.banco ?? null : null),
-      acceso_polizas: acceso === true, activo: activo !== false,
+      acceso_polizas: acceso === true, activo: activo !== false, divisiones_admin: divs || null,
     }
     return { fila, actual }
   })

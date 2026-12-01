@@ -48,6 +48,7 @@ var App = (() => {
         notif_correo: "b",
         administrado_por: "s",
         acceso_polizas: "b",
+        divisiones_admin: "s",
         suplente_id: "s",
         suplente_desde: "s",
         suplente_hasta: "s",
@@ -99,6 +100,9 @@ var App = (() => {
         capturado_por: "s",
         origen: "s",
         anticipo_ref_externo: "s",
+        poliza_sap: "s",
+        poliza_capturada_por: "s",
+        poliza_capturada_at: "s",
         fecha: "s",
         created_at: "s"
       },
@@ -223,6 +227,13 @@ var App = (() => {
   function mensajeAnticipoBloqueado(pendientes) {
     const folios = pendientes.map((s) => s.id).join(", ");
     return pendientes.length === 1 ? `No puedes solicitar otro anticipo: el anticipo ${folios} sigue sin comprobar. Sube su comprobaci\xF3n y podr\xE1s pedir uno nuevo en cuanto est\xE9 en proceso.` : `No puedes solicitar otro anticipo: los anticipos ${folios} siguen sin comprobar. Sube sus comprobaciones y podr\xE1s pedir uno nuevo en cuanto est\xE9n en proceso.`;
+  }
+  function divisionesDe(u) {
+    return String(u?.divisiones_admin ?? "").split(/[,;|\s]+/).map((x) => x.trim()).filter(Boolean);
+  }
+  function adminCubre(admin, division) {
+    const alcance = divisionesDe(admin);
+    return alcance.length === 0 || alcance.includes(String(division ?? "").trim());
   }
 
   // server/core/engine.ts
@@ -350,6 +361,12 @@ var App = (() => {
         if (despues.id !== antes.id) return false;
         if (despues.numero_empleado && c.store.rows("usuarios").some((u) => u.id !== antes.id && String(u.numero_empleado || "").trim() === String(despues.numero_empleado).trim()))
           throw new ErrorApp(`Ya existe un usuario con el n\xFAmero de empleado ${despues.numero_empleado}`, "23505");
+        if (despues.divisiones_admin) {
+          if (despues.rol !== "admin" && despues.rol !== "demo") return false;
+          const validas = new Set(c.store.rows("divisiones").map((d) => String(d.codigo)));
+          const mal = divisionesDe(despues).filter((d) => !validas.has(d));
+          if (mal.length) throw new ErrorApp(`No existe la divisi\xF3n ${mal.join(", ")}`, "23503");
+        }
         if (despues.administrado_por) {
           const adm = c.porId("usuarios").get(String(despues.administrado_por));
           if (despues.correo || despues.administrado_por === despues.id || !adm || !adm.correo || adm.activo === false) return false;
@@ -363,6 +380,9 @@ var App = (() => {
         if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false;
         const dueno = c.porId("usuarios").get(String(antes.usuario_id));
         if (despues.status !== antes.status && ["autorizado", "validado"].includes(despues.status) && dueno?.administrado_por && dueno.administrado_por === c.realId) return false;
+        if (despues.poliza_sap !== antes.poliza_sap || despues.poliza_capturada_por !== antes.poliza_capturada_por || despues.poliza_capturada_at !== antes.poliza_capturada_at) return false;
+        if (c.esAdmin && despues.status !== antes.status && ["autorizado", "validado"].includes(despues.status) && !c.esMiEquipo(antes.usuario_id) && !adminCubre(c.yo, dueno?.division))
+          throw new ErrorApp(`Esta solicitud es de la divisi\xF3n ${dueno?.division || "sin divisi\xF3n"}, que no tienes asignada (${divisionesDe(c.yo).join(", ")})`, "42501");
         if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false;
         return true;
       }
@@ -791,6 +811,12 @@ var App = (() => {
       if (acceso === null) err(i, 'acceso_polizas debe ser "si" o "no"');
       if (activo === null) err(i, 'activo debe ser "si" o "no"');
       if (acceso && administrado_por) err(i, "Una persona sin correo no puede tener acceso a p\xF3lizas");
+      const divs = f.divisiones_admin === void 0 ? txt(actual?.divisiones_admin) : txt(f.divisiones_admin).split(/[,;|\s]+/).filter(Boolean).join(",");
+      if (divs && rol !== "admin") err(i, "divisiones_admin solo aplica a usuarios con rol admin");
+      else if (divs && divisiones.size) {
+        const mal = divs.split(",").filter((d) => !divisiones.has(d));
+        if (mal.length) err(i, `No existe la divisi\xF3n ${mal.join(", ")} indicada en divisiones_admin`);
+      }
       if (actual && actual.id === c.realId && (rol !== "admin" || activo === false)) err(i, "No puedes quitarte el rol admin ni desactivarte en una carga masiva");
       const fila = {
         ...actual || { notif_correo: true, suplente_id: null, suplente_desde: null, suplente_hasta: null, created_at: c.p.now().toISOString() },
@@ -807,7 +833,8 @@ var App = (() => {
         clabe: clabe || (actual ? actual.clabe ?? null : null),
         banco: txt(f.banco) || (actual ? actual.banco ?? null : null),
         acceso_polizas: acceso === true,
-        activo: activo !== false
+        activo: activo !== false,
+        divisiones_admin: divs || null
       };
       return { fila, actual };
     });
@@ -1008,6 +1035,7 @@ var App = (() => {
         activo: true,
         notif_correo: true,
         acceso_polizas: !administrado_por && body.acceso_polizas === true,
+        divisiones_admin: null,
         suplente_id: null,
         suplente_desde: null,
         suplente_hasta: null,
@@ -1089,6 +1117,29 @@ var App = (() => {
     if (previos.length) c.store.remove("archivos", previos);
     c.store.insert("archivos", [{ id: zip.ref, ruta: `descargas/${nombre}`, nombre, usuario_id: c.realId, created_at: c.p.now().toISOString() }]);
     return { url: zip.url, nombre, archivos: lista.length };
+  }
+  function marcarPoliza(c, a) {
+    exigir(c);
+    if (!(["admin", "demo", "contador"].includes(c.rol) || c.yo.acceso_polizas === true)) throw new ErrorAccion("No tienes acceso a p\xF3lizas");
+    const filas = c.store.rows("solicitudes");
+    const idx = filas.findIndex((s) => s.id === a.solicitudId);
+    if (idx < 0) throw new ErrorAccion("No encontramos esa solicitud");
+    const documento = String(a.documento ?? "").trim().slice(0, 40);
+    if (a.capturada && !documento) throw new ErrorAccion("Escribe el n\xFAmero de documento de SAP");
+    const ahora = c.p.now().toISOString();
+    const antes = filas[idx];
+    const fila = a.capturada ? { ...antes, poliza_sap: documento, poliza_capturada_por: c.realId, poliza_capturada_at: ahora } : { ...antes, poliza_sap: null, poliza_capturada_por: null, poliza_capturada_at: null };
+    c.store.update("solicitudes", [{ idx, fila }]);
+    c.store.insert("bitacora", [{
+      id: c.p.uuid(),
+      solicitud_id: antes.id,
+      accion: a.capturada ? "poliza_capturada" : "poliza_desmarcada",
+      usuario_id: c.realId,
+      ts: ahora,
+      detalle: a.capturada ? `P\xF3liza capturada en SAP \xB7 documento ${documento}${antes.poliza_sap && antes.poliza_sap !== documento ? ` (antes ${antes.poliza_sap})` : ""}` : `Se quit\xF3 la marca de p\xF3liza capturada${antes.poliza_sap ? ` (documento ${antes.poliza_sap})` : ""}`
+    }]);
+    c.invalidar("solicitudes");
+    return { poliza_sap: fila.poliza_sap, poliza_capturada_por: fila.poliza_capturada_por, poliza_capturada_at: fila.poliza_capturada_at, por: a.capturada ? c.real.nombre : null };
   }
   function borrarArchivos(c, a) {
     exigir(c);
@@ -1206,6 +1257,7 @@ Enviado por ${c.yo.nombre}.`,
     urlsDeArchivos,
     borrarArchivos,
     zipComprobantes,
+    marcarPoliza,
     avisar,
     validarSat,
     importarSaldos: (c, a) => {

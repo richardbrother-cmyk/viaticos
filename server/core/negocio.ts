@@ -29,3 +29,24 @@ export function mensajeAnticipoBloqueado(pendientes: SolicitudMin[]): string {
     ? `No puedes solicitar otro anticipo: el anticipo ${folios} sigue sin comprobar. Sube su comprobación y podrás pedir uno nuevo en cuanto esté en proceso.`
     : `No puedes solicitar otro anticipo: los anticipos ${folios} siguen sin comprobar. Sube sus comprobaciones y podrás pedir uno nuevo en cuanto estén en proceso.`
 }
+
+// ── Alcance de un administrador por división ─────────────────────────────────
+// En usuarios.divisiones_admin se guardan, separados por coma, los códigos de las
+// divisiones que ese administrador autoriza y valida. Vacío = todas.
+
+export function divisionesDe(u: { divisiones_admin?: unknown } | null | undefined): string[] {
+  return String(u?.divisiones_admin ?? "").split(/[,;|\s]+/).map(x => x.trim()).filter(Boolean)
+}
+/** ¿Este administrador atiende las solicitudes de la división indicada? */
+export function adminCubre(admin: { divisiones_admin?: unknown } | null | undefined, division: unknown): boolean {
+  const alcance = divisionesDe(admin)
+  return alcance.length === 0 || alcance.includes(String(division ?? "").trim())
+}
+/**
+ * De una lista de administradores, los que deben atender una solicitud de esa división.
+ * Si ninguno la tiene asignada se devuelven todos, para que la solicitud no se quede sin avisar a nadie.
+ */
+export function adminsPara<T extends { divisiones_admin?: unknown }>(admins: T[], division: unknown): T[] {
+  const cubren = admins.filter(a => adminCubre(a, division))
+  return cubren.length ? cubren : admins
+}
