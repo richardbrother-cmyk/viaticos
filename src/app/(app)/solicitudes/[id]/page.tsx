@@ -14,6 +14,8 @@ import { EmptyState } from "@/components/ui/EmptyState"
 import { useUsuario } from "@/lib/UsuarioContext"
 import { ZipComprobantes } from "@/components/ui/ZipComprobantes"
 import { VisorArchivos, type ArchivoVisor } from "@/components/ui/VisorArchivos"
+import { useCatalogos } from "@/hooks/useCatalogos"
+import { Toast } from "@/components/ui/Toast"
 
 interface Datos { s: any; perfil: any; bitacora: any[]; descargas: Map<string, string> }
 
@@ -23,6 +25,38 @@ export default function DetallePage() {
   const [datos, setDatos] = useState<Datos | null | "no-existe">(null)
   /** Índice del archivo abierto en la vista previa, o null si está cerrada */
   const [previa, setPrevia] = useState<number | null>(null)
+  const { catalogoGastos } = useCatalogos()
+  const [guardandoCuenta, setGuardandoCuenta] = useState<string | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+
+  /** Administración corrige la cuenta contable de un comprobante antes de validar. */
+  const cambiarCuenta = async (cf: any, cuenta: string) => {
+    if (datos === null || datos === "no-existe" || cuenta === cf.cuenta || guardandoCuenta) return
+    const nueva = catalogoGastos.find(c => c.cuenta === cuenta)
+    if (!nueva) return
+    setGuardandoCuenta(cf.id)
+    const sb = createClient()
+    const { error } = await sb.from("comprobantes_cfdi").update({ cuenta, nombre_cuenta: nueva.nombre }).eq("id", cf.id)
+    if (error) { setToast(`⚠ ${error.message}`); setGuardandoCuenta(null); setTimeout(() => setToast(null), 6000); return }
+    const antes = `${cf.cuenta}${cf.nombre_cuenta ? " " + cf.nombre_cuenta : ""}`
+    const detalle = `${cf.emisor || "Comprobante"} (${fmtMXN(parseFloat(cf.total) || 0)}): de ${antes} a ${cuenta} ${nueva.nombre}`
+    const ts = new Date().toISOString()
+    // Queda en la bitácora y se le avisa al solicitante dentro de la app, para que la próxima vez elija bien
+    await Promise.all([
+      sb.from("bitacora").insert({ solicitud_id: id, accion: "cuenta_corregida", detalle, ts }),
+      sb.from("notificaciones").insert({
+        usuario_id: datos.s.usuario_id, tipo: "sistema", leida: false, solicitud_id: id, ref_id: id,
+        titulo: "Administración corrigió una cuenta contable", cuerpo: detalle,
+      }),
+    ])
+    setDatos({
+      ...datos,
+      s: { ...datos.s, cfdi: datos.s.cfdi.map((x: any) => x.id === cf.id ? { ...x, cuenta, nombre_cuenta: nueva.nombre } : x) },
+      bitacora: [...datos.bitacora, { id: "local-" + ts, accion: "cuenta_corregida", ts, detalle, actor: { nombre: yo.nombre } }],
+    })
+    setGuardandoCuenta(null)
+    setToast("✓ Cuenta contable actualizada"); setTimeout(() => setToast(null), 3500)
+  }
 
   useEffect(() => {
     let vigente = true
@@ -51,6 +85,8 @@ export default function DetallePage() {
   const { s, perfil, bitacora, descargas } = datos
   const rol = yo.rol || ""
   const esMia = s.usuario_id === yo.id
+  // Administración puede corregir la cuenta contable mientras la solicitud no esté validada
+  const puedeCambiarCuenta = ["admin", "demo"].includes(rol) && ["solicitado", "autorizado"].includes(s.status)
 
   // Acción que le toca a quien está viendo la solicitud, según su rol y el estatus
   const acciones: { href: string; label: string; icon: typeof Paperclip; primary?: boolean }[] = []
@@ -147,6 +183,11 @@ export default function DetallePage() {
               </div>
             )}
           </div>
+          {puedeCambiarCuenta && (
+            <div className="field-hint" style={{ padding: "0 20px 10px" }}>
+              Puedes corregir la cuenta contable de cada comprobante antes de validar. El cambio se guarda al elegirla y queda en la línea de tiempo.
+            </div>
+          )}
           <table className="t cards">
             <thead>
               <tr>
@@ -164,8 +205,20 @@ export default function DetallePage() {
                     {cf.uuid && <div className="uuid" style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 2 }} title={cf.uuid}>{cf.uuid.slice(0, 20)}…</div>}
                   </td>
                   <td data-label="Cuenta" style={{ fontSize: 12 }}>
-                    <div style={{ fontVariantNumeric: "tabular-nums" }}>{cf.cuenta}</div>
-                    {cf.nombre_cuenta && <div style={{ fontSize: 11.5, color: "var(--text-3)", marginTop: 1 }}>{cf.nombre_cuenta}</div>}
+                    {puedeCambiarCuenta && catalogoGastos.length > 0 ? (
+                      <select className="select" aria-label={`Cuenta contable de ${cf.emisor || "comprobante"}`} value={cf.cuenta || ""}
+                        disabled={guardandoCuenta !== null} onClick={e => e.stopPropagation()}
+                        onChange={e => cambiarCuenta(cf, e.target.value)}
+                        style={{ fontSize: 12.5, minWidth: 190, maxWidth: 260, opacity: guardandoCuenta === cf.id ? 0.5 : 1 }}>
+                        {!catalogoGastos.some(c => c.cuenta === cf.cuenta) && <option value={cf.cuenta || ""}>{cf.cuenta || "Sin cuenta"} · fuera de catálogo</option>}
+                        {catalogoGastos.map(c => <option key={c.cuenta} value={c.cuenta}>{c.cuenta} · {c.nombre}</option>)}
+                      </select>
+                    ) : (
+                      <>
+                        <div style={{ fontVariantNumeric: "tabular-nums" }}>{cf.cuenta}</div>
+                        {cf.nombre_cuenta && <div style={{ fontSize: 11.5, color: "var(--text-3)", marginTop: 1 }}>{cf.nombre_cuenta}</div>}
+                      </>
+                    )}
                   </td>
                   <td data-label="Comentarios" style={{ fontSize: 12.5, color: cf.observaciones ? "var(--text-2)" : "var(--text-3)", maxWidth: 200 }}>
                     {cf.observaciones || <span className="muted">—</span>}
@@ -217,6 +270,7 @@ export default function DetallePage() {
           })}
         </div>
       )}
+      <Toast message={toast}/>
       {previa !== null && paraVisor.length > 0 && (
         <VisorArchivos archivos={paraVisor} inicial={previa} onClose={() => setPrevia(null)}/>
       )}

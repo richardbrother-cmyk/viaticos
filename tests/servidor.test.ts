@@ -261,6 +261,31 @@ describe("permiso de acceso a pólizas", () => {
   })
 })
 
+describe("corrección de la cuenta contable de un comprobante", () => {
+  const cambiar = (id: string, cuenta: string) => q({ table: "comprobantes_cfdi", op: "update", values: { cuenta, nombre_cuenta: "x" }, filters: [eq("id", id)], returning: true })
+  it("administración la cambia antes de validar; después ya no, y solo a cuentas activas del catálogo", () => {
+    como("admin") // cf-1 es de REE-2026-1002, en estado solicitado
+    expect(cambiar("cf-1", "6121000002").data[0].cuenta).toBe("6121000002")
+    expect(cambiar("cf-1", "0000").error.message).toMatch(/no existe en el catálogo/)
+    q({ table: "cuentas_contables", op: "update", values: { activo: false }, filters: [eq("cuenta", "6121000003")] })
+    expect(cambiar("cf-1", "6121000003").error.message).toMatch(/inactiva/)
+    // cf-2 es de COM-2026-1007, ya liberada
+    expect(cambiar("cf-2", "6121000001").error.message).toMatch(/ya fue validada/)
+    expect(store.rows("comprobantes_cfdi").find(c => c.id === "cf-2")!.cuenta).toBe("6121000002")
+  })
+  it("gerente, tesorería y contabilidad no cambian cuentas; contabilidad sí registra el estado SAT", () => {
+    como("gerente"); expect(cambiar("cf-1", "6121000002").data).toEqual([])
+    como("tesoreria"); expect(cambiar("cf-1", "6121000002").data).toEqual([])
+    como("contador"); expect(cambiar("cf-1", "6121000002").error).toBeTruthy()
+    expect(q({ table: "comprobantes_cfdi", op: "update", values: { sat_estado: "Vigente" }, filters: [eq("id", "cf-2")], returning: true }).data[0].sat_estado).toBe("Vigente")
+  })
+  it("el solicitante ya no puede modificar sus comprobantes una vez pagada la solicitud", () => {
+    como("colaborador")
+    expect(cambiar("cf-1", "6121000002").data[0].cuenta).toBe("6121000002") // la suya sigue en revisión
+    expect(q({ table: "comprobantes_cfdi", op: "update", values: { total: 1 }, filters: [eq("id", "cf-2")] }).error).toBeTruthy()
+  })
+})
+
 describe("acciones", () => {
   it("alta y baja de usuarios solo para administración", () => {
     expect(() => llamar("adminUsuarios", { accion: "createUser", body: { numero_empleado: "E1", nombre: "N", email: "n@demo.test", rol: "usuario" } })).toThrow(/No autorizado/)
@@ -283,7 +308,7 @@ describe("acciones", () => {
   })
   it("archivos: solo los abre quien los subió o quien puede ver la solicitud", () => {
     const { path } = llamar("subir", { ruta: "REE-2026-1008/1.pdf", nombre: "ticket.pdf", mime: "application/pdf", base64: "QUJD" })
-    q({ table: "comprobantes_cfdi", op: "update", values: { archivo_url: path }, filters: [eq("id", "cf-4")] })
+    como("admin"); q({ table: "comprobantes_cfdi", op: "update", values: { archivo_url: path }, filters: [eq("id", "cf-4")] }); como("usuario")
     const url = (ref: string) => llamar("urlsDeArchivos", { refs: [ref] }).urls[ref]
     expect(url(path)).toContain("base64,QUJD")
     expect(url("drive:cualquier-otro-id")).toBeNull() // no registrado por la app
@@ -295,7 +320,7 @@ describe("acciones", () => {
   it("ZIP de comprobantes: junta los archivos de la solicitud, con nombres ordenados, solo para quien puede verla", () => {
     const subir = (nombre: string, contenido: string) => llamar("subir", { ruta: "REE-2026-1008/x", nombre, mime: "text/xml", base64: btoa(contenido) }).path
     const xml = subir("factura taxi.xml", "<a/>"), pdf = subir("factura taxi.pdf", "PDF")
-    q({ table: "comprobantes_cfdi", op: "update", values: { archivo_url: xml, archivo_pdf_url: pdf }, filters: [eq("id", "cf-4")] })
+    como("admin"); q({ table: "comprobantes_cfdi", op: "update", values: { archivo_url: xml, archivo_pdf_url: pdf }, filters: [eq("id", "cf-4")] }); como("usuario")
     const r = llamar("zipComprobantes", { solicitudId: "REE-2026-1008" })
     expect(r).toMatchObject({ nombre: "comprobantes_REE-2026-1008.zip", archivos: 2 })
     const bytes = Uint8Array.from(atob(r.url.split(",")[1]), ch => ch.charCodeAt(0))

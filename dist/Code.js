@@ -366,7 +366,19 @@ var App = (() => {
         if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false;
         return true;
       }
-      if (t === "comprobantes_cfdi") return ["admin", "demo", "contador"].includes(c.rol) || c.esMia(antes.solicitud_id) || "omitir";
+      if (t === "comprobantes_cfdi") {
+        const area = ["admin", "demo", "contador"].includes(c.rol), mia = c.esMia(antes.solicitud_id);
+        if (!area && !mia) return "omitir";
+        const abierta = ["solicitado", "autorizado", "devuelto"].includes(c.porId("solicitudes").get(String(antes.solicitud_id))?.status);
+        if (!area && !abierta) return false;
+        if (despues.cuenta !== antes.cuenta) {
+          if (!abierta) throw new ErrorApp("La solicitud ya fue validada: la cuenta contable ya no se puede cambiar", "42501");
+          if (!c.esAdmin && !mia) return false;
+          const cuenta = c.porId("cuentas_contables").get(String(despues.cuenta));
+          if (!cuenta || cuenta.activo === false) throw new ErrorApp(`La cuenta ${despues.cuenta} no existe en el cat\xE1logo o est\xE1 inactiva`, "23503");
+        }
+        return true;
+      }
       if (t === "notificaciones") return antes.usuario_id === c.uid ? despues.usuario_id === c.uid : "omitir";
       return "omitir";
     },
