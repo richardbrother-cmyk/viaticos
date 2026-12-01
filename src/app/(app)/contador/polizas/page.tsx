@@ -2,13 +2,14 @@
 
 import { ArchivoLink } from "@/components/ui/ArchivoLink"
 import { ZipComprobantes } from "@/components/ui/ZipComprobantes"
+import { VisorArchivos, type ArchivoVisor } from "@/components/ui/VisorArchivos"
 import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
 import { generarPolizas, agruparPorPoliza } from "@/lib/polizas"
 import { useCatalogos } from "@/hooks/useCatalogos"
 import type { Solicitud, PolizaLinea } from "@/types"
-import { Download, CheckCircle2, AlertTriangle, ChevronUp, ChevronDown } from "lucide-react"
+import { Search, Download, CheckCircle2, AlertTriangle, ChevronUp, ChevronDown } from "lucide-react"
 import { StatCards } from "@/components/ui/StatCards"
 import { SkeletonList } from "@/components/ui/Skeleton"
 
@@ -17,6 +18,7 @@ export default function ContadorPolizasPage() {
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
   const [loadingData, setLoadingData] = useState(true)
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [visor, setVisor] = useState<ArchivoVisor[] | null>(null)
 
   const hoy = new Date()
   const primerDiaMes = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-01`
@@ -208,6 +210,9 @@ export default function ContadorPolizasPage() {
                             Comprobantes · {archivos.length}
                           </div>
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <button type="button" className="btn sm" onClick={() => setVisor(archivos.map((a: any, n: number) => ({
+                              ref: a.url, titulo: a.emisor || a.nombre || `Archivo ${n + 1}`, detalle: [p.folio, a.total ? fmtMXN(a.total) : ""].filter(Boolean).join(" · "),
+                            })))}><Search size={14} strokeWidth={2}/> Vista previa</button>
                             {archivos.length > 1 && p.folio && <ZipComprobantes solicitudId={p.folio} className="btn sm primary" etiqueta="Todos (.zip)"/>}
                             {archivos.map((a: any, i: number) => (
                               <ArchivoLink key={i} archivo={a.url} style={{ fontSize: 11 }} title={a.emisor || a.nombre || `Archivo ${i + 1}`}>
@@ -225,6 +230,7 @@ export default function ContadorPolizasPage() {
           })}
         </div>
       )}
+      {visor && <VisorArchivos archivos={visor} inicial={0} onClose={() => setVisor(null)}/>}
     </>
   )
 }

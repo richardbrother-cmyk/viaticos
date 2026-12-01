@@ -7,12 +7,13 @@ import { fmtMXN, fmtFecha } from "@/lib/format"
 import { StatusBadge, TipoBadge } from "@/components/ui/StatusBadge"
 import { Stepper } from "@/components/ui/Stepper"
 import Link from "next/link"
-import { ArrowLeft, Landmark, XCircle, Download, Paperclip, CheckCircle2, ShieldCheck, Banknote, Pencil, SearchX } from "lucide-react"
+import { Search, ArrowLeft, Landmark, XCircle, Download, Paperclip, CheckCircle2, ShieldCheck, Banknote, Pencil, SearchX } from "lucide-react"
 import { Timeline } from "@/components/ui/Timeline"
 import { SkeletonPage } from "@/components/ui/Skeleton"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { useUsuario } from "@/lib/UsuarioContext"
 import { ZipComprobantes } from "@/components/ui/ZipComprobantes"
+import { VisorArchivos, type ArchivoVisor } from "@/components/ui/VisorArchivos"
 
 interface Datos { s: any; perfil: any; bitacora: any[]; descargas: Map<string, string> }
 
@@ -20,6 +21,8 @@ export default function DetallePage() {
   const { id } = useParams<{ id: string }>()
   const yo = useUsuario()
   const [datos, setDatos] = useState<Datos | null | "no-existe">(null)
+  /** Índice del archivo abierto en la vista previa, o null si está cerrada */
+  const [previa, setPrevia] = useState<number | null>(null)
 
   useEffect(() => {
     let vigente = true
@@ -66,6 +69,10 @@ export default function DetallePage() {
 
 
   const archivos = (s.cfdi || []).filter((c: any) => c.archivo_url)
+  const paraVisor: ArchivoVisor[] = archivos.map((c: any) => ({
+    ref: c.archivo_url, titulo: c.emisor || "Comprobante",
+    detalle: [fmtMXN(parseFloat(c.total) || 0), c.nombre_cuenta || c.cuenta, c.sat_estado].filter(Boolean).join(" · "),
+  }))
 
   const dates: Record<string, Date | null> = {}
   ;(bitacora || []).forEach((b: any) => { dates[b.accion] = new Date(b.ts) })
@@ -133,7 +140,12 @@ export default function DetallePage() {
                 {archivos.length > 0 && `, ${archivos.length} con archivo adjunto`}
               </div>
             </div>
-            {archivos.length > 1 && <ZipComprobantes solicitudId={id}/>}
+            {archivos.length > 0 && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="btn sm" onClick={() => setPrevia(0)}><Search size={14} strokeWidth={2}/> Vista previa</button>
+                {archivos.length > 1 && <ZipComprobantes solicitudId={id}/>}
+              </div>
+            )}
           </div>
           <table className="t cards">
             <thead>
@@ -144,7 +156,9 @@ export default function DetallePage() {
             </thead>
             <tbody>
               {s.cfdi.map((cf: any) => (
-                <tr key={cf.id}>
+                <tr key={cf.id} className={previa !== null && archivos[previa]?.id === cf.id ? "fila-activa" : undefined}
+                  style={cf.archivo_url ? { cursor: "pointer" } : undefined} title={cf.archivo_url ? "Ver el archivo" : undefined}
+                  onClick={cf.archivo_url ? () => setPrevia(archivos.findIndex((a: any) => a.id === cf.id)) : undefined}>
                   <td className="cell-title">
                     <div>{cf.emisor || "—"}</div>
                     {cf.uuid && <div className="uuid" style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 2 }} title={cf.uuid}>{cf.uuid.slice(0, 20)}…</div>}
@@ -163,8 +177,14 @@ export default function DetallePage() {
                     )}
                   </td>
                   <td className="cell-actions">
+                    {cf.archivo_url && (
+                      <button type="button" className="btn sm ghost" title="Vista previa" aria-label={`Vista previa de ${cf.emisor || "comprobante"}`}
+                        onClick={e => { e.stopPropagation(); setPrevia(archivos.findIndex((a: any) => a.id === cf.id)) }}>
+                        <Search size={14} strokeWidth={2}/>
+                      </button>
+                    )}
                     {descargas.get(cf.archivo_url) && (
-                      <a href={descargas.get(cf.archivo_url)} target="_blank" rel="noopener" className="btn sm ghost" title="Descargar" aria-label="Descargar">
+                      <a href={descargas.get(cf.archivo_url)} target="_blank" rel="noopener" className="btn sm ghost" title="Descargar" aria-label="Descargar" onClick={e => e.stopPropagation()}>
                         <Download size={14} strokeWidth={2}/>
                       </a>
                     )}
@@ -196,6 +216,9 @@ export default function DetallePage() {
             )
           })}
         </div>
+      )}
+      {previa !== null && paraVisor.length > 0 && (
+        <VisorArchivos archivos={paraVisor} inicial={previa} onClose={() => setPrevia(null)}/>
       )}
     </div>
   )

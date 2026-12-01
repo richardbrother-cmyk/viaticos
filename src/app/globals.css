@@ -855,3 +855,39 @@ a.btn, a.btn:hover, a.nav-item { text-decoration: none; }
   .aprob-lado { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; text-align: left !important; }
   .aprob-monto { margin-bottom: 0 !important; }
 }
+
+/* ── Visor de comprobantes: panel a la derecha ────────────────────────────────── */
+.visor {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 300;
+  width: min(760px, 52vw); min-width: 420px;
+  display: flex; flex-direction: column;
+  background: var(--surface); border-left: 1px solid var(--border);
+  box-shadow: -24px 0 60px -20px rgba(0,0,0,.55);
+  animation: visor-entra .2s ease-out;
+}
+@keyframes visor-entra { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.visor-cab { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.visor-titulo { font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visor-detalle { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visor-lista { display: flex; gap: 6px; padding: 10px 14px; overflow-x: auto; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.visor-lista button {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; max-width: 220px;
+  padding: 6px 12px 6px 6px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.visor-lista button .n { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--border); color: var(--text); font-size: 11px; font-weight: 700; flex-shrink: 0; }
+.visor-lista button.activo { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.visor-lista button.activo .n { background: var(--accent); color: var(--on-accent); }
+.visor-cuerpo { flex: 1; min-height: 0; background: var(--bg); display: flex; }
+.visor-cuerpo iframe { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
+.visor-cuerpo pre { flex: 1; margin: 0; padding: 16px; overflow: auto; font-family: var(--f-mono); font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--text-2); }
+.visor-imagen { flex: 1; overflow: auto; display: grid; place-items: center; padding: 16px; }
+.visor-imagen img { max-width: 100%; height: auto; border-radius: 8px; }
+.visor-estado { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; text-align: center; color: var(--text-3); font-size: 13.5px; }
+/* Con el visor abierto, la página se recorre para que no quede tapada */
+@media (min-width: 1100px) { body.con-visor main { padding-right: calc(min(760px, 52vw) + 24px) !important; } }
+@media (max-width: 768px) { .visor { width: 100vw; min-width: 0; border-left: 0; } }
+/* La tabla de comprobantes se puede recorrer de lado cuando el visor le quita espacio */
+body.con-visor main .card { overflow-x: auto !important; }
+.t tr.fila-activa > td { background: var(--accent-soft); }
