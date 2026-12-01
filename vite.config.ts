@@ -17,6 +17,11 @@ export default defineConfig(({ command }) => ({
     ],
   },
   define: { __DEMO__: JSON.stringify(command === "serve" || process.env.VITE_DEMO === "1") },
-  build: { outDir: process.env.VITE_DEMO === "1" ? "dist-demo" : "dist", emptyOutDir: false, chunkSizeWarningLimit: 3000 },
+  build: {
+    outDir: process.env.VITE_DEMO === "1" ? "dist-demo" : "dist", emptyOutDir: false, chunkSizeWarningLimit: 3000,
+    // jsPDF trae, para funciones que la app no usa (HTML y SVG a PDF), tres bibliotecas que
+    // casi duplicarían el tamaño del archivo. Se dejan fuera: nunca llegan a cargarse.
+    rollupOptions: { external: ["html2canvas", "dompurify", "canvg"] },
+  },
   test: { include: ["tests/**/*.test.ts"] },
 }))

@@ -32,12 +32,12 @@ describe("servidor compilado dentro de un Apps Script simulado", () => {
     g.ctx.setup()
     const [, , alta] = g.api([
       { fn: "q", args: { table: "centros", op: "insert", values: { id: "CB-1", nombre: "Ventas", depto: "Comercial", division: "4105" } } },
-      { fn: "adminUsuarios", args: { accion: "createUser", body: { nombre: "Gema Gerente", email: "gema@empresa.com", rol: "gerente", centro: "CB-1" } } },
+      { fn: "adminUsuarios", args: { accion: "createUser", body: { numero_empleado: "E1", nombre: "Gema Gerente", email: "gema@empresa.com", rol: "gerente", centro: "CB-1" } } },
       { fn: "boot" },
     ])
     expect(alta.data.usuario.rol).toBe("admin")
     const gerente = g.libro.hojas.usuarios.celdas[2][0]
-    g.api([{ fn: "adminUsuarios", args: { accion: "createUser", body: { nombre: "Luis Viajero", email: "luis@empresa.com", rol: "usuario", centro: "CB-1", gerente } } }])
+    g.api([{ fn: "adminUsuarios", args: { accion: "createUser", body: { numero_empleado: "E2", nombre: "Luis Viajero", email: "luis@empresa.com", rol: "usuario", centro: "CB-1", gerente } } }])
     const candadosAntes = g.estado.candados
 
     g.estado.email = "luis@empresa.com"

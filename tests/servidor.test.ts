@@ -224,13 +224,18 @@ describe("usuarios sin correo administrados por otra persona", () => {
   it("alta: sin correo exige administrador con correo; no se repite correo ni se administra a quien sí tiene", () => {
     como("admin")
     const alta = (body: any) => llamar("adminUsuarios", { accion: "createUser", body })
-    expect(() => alta({ nombre: "Sin Nada", rol: "usuario" })).toThrow(/indica quién administra/)
-    expect(() => alta({ nombre: "Mal", rol: "usuario", administrado_por: "oscar" })).toThrow(/activo con correo/)
-    expect(() => alta({ nombre: "Mal", email: "x@demo.test", administrado_por: "usuario" })).toThrow(/no lleva correo/)
-    const { userId } = alta({ nombre: "Pedro Chofer", rol: "gerente", administrado_por: "usuario", centro: "CB-100" })
+    expect(() => alta({ numero_empleado: "A4", nombre: "Sin Nada", rol: "usuario" })).toThrow(/indica quién administra/)
+    expect(() => alta({ numero_empleado: "A5", nombre: "Mal", rol: "usuario", administrado_por: "oscar" })).toThrow(/activo con correo/)
+    expect(() => alta({ numero_empleado: "A6", nombre: "Mal", email: "x@demo.test", administrado_por: "usuario" })).toThrow(/no lleva correo/)
+    const { userId } = alta({ numero_empleado: "A7", nombre: "Pedro Chofer", rol: "gerente", administrado_por: "usuario", centro: "CB-100" })
     expect(store.rows("usuarios").find(u => u.id === userId)).toMatchObject({ correo: null, rol: "usuario", administrado_por: "usuario" })
-    expect(alta({ nombre: "Otro Chofer", administrado_por: "usuario" }).success).toBe(true) // varios sin correo no chocan entre sí
+    expect(alta({ numero_empleado: "A8", nombre: "Otro Chofer", administrado_por: "usuario" }).success).toBe(true) // varios sin correo no chocan entre sí
     expect(() => llamar("adminUsuarios", { accion: "deleteUser", body: { userId: "tesoreria" } })).toThrow(/administra los viáticos/)
+    // número de empleado: obligatorio y sin repetir, al dar de alta y al editar
+    expect(() => llamar("adminUsuarios", { accion: "createUser", body: { nombre: "Sin Número", email: "sn@demo.test", rol: "usuario" } })).toThrow(/número de empleado/)
+    expect(() => llamar("adminUsuarios", { accion: "createUser", body: { numero_empleado: "1001", nombre: "Repetido", email: "rep@demo.test", rol: "usuario" } })).toThrow(/Ya existe un usuario con el número de empleado 1001/)
+    expect(q({ table: "usuarios", op: "update", values: { numero_empleado: "1001" }, filters: [eq("id", "usuario")] }).error.message).toMatch(/número de empleado 1001/)
+    expect(q({ table: "usuarios", op: "update", values: { numero_empleado: "7777" }, filters: [eq("id", "usuario")] }).error).toBeNull()
     // editar: no se le puede poner administrador a quien tiene correo
     expect(q({ table: "usuarios", op: "update", values: { administrado_por: "admin" }, filters: [eq("id", "usuario")] }).error).toBeTruthy()
     expect(q({ table: "usuarios", op: "update", values: { administrado_por: "gerente" }, filters: [eq("id", "oscar")] }).error).toBeNull()
@@ -239,11 +244,11 @@ describe("usuarios sin correo administrados por otra persona", () => {
 
 describe("acciones", () => {
   it("alta y baja de usuarios solo para administración", () => {
-    expect(() => llamar("adminUsuarios", { accion: "createUser", body: { nombre: "N", email: "n@demo.test", rol: "usuario" } })).toThrow(/No autorizado/)
+    expect(() => llamar("adminUsuarios", { accion: "createUser", body: { numero_empleado: "E1", nombre: "N", email: "n@demo.test", rol: "usuario" } })).toThrow(/No autorizado/)
     como("admin")
-    const { userId } = llamar("adminUsuarios", { accion: "createUser", body: { nombre: "Nora Nueva", email: "Nora@Demo.Test", rol: "usuario", centro: "CB-100" } })
+    const { userId } = llamar("adminUsuarios", { accion: "createUser", body: { numero_empleado: "E2", nombre: "Nora Nueva", email: "Nora@Demo.Test", rol: "usuario", centro: "CB-100" } })
     expect(store.rows("usuarios").find(u => u.id === userId)).toMatchObject({ correo: "nora@demo.test", iniciales: "NN", centro_id: "CB-100", activo: true })
-    expect(() => llamar("adminUsuarios", { accion: "createUser", body: { nombre: "Otra", email: "nora@demo.test", rol: "usuario" } })).toThrow(/Ya existe/)
+    expect(() => llamar("adminUsuarios", { accion: "createUser", body: { numero_empleado: "E3", nombre: "Otra", email: "nora@demo.test", rol: "usuario" } })).toThrow(/Ya existe/)
     expect(() => llamar("adminUsuarios", { accion: "deleteUser", body: { userId: "usuario" } })).toThrow(/solicitudes/)
     expect(llamar("adminUsuarios", { accion: "deleteUser", body: { userId } })).toEqual({ success: true })
     quien = "nora@demo.test"; expect(llamar("boot").usuario).toBeNull()
@@ -292,7 +297,7 @@ describe("almacén sobre Google Sheets", () => {
     s.insert("usuarios", [{ id: "u1", nombre: "Ana", correo: "ana@x.com", rol: "usuario", clabe: "012180001234567895", division: "0042", activo: true }])
     s.insert("solicitudes", [{ id: "A-1", tipo: "anticipo", concepto: "=HYPERLINK(\"x\")", usuario_id: "u1", monto: 1234.5, status: "solicitado" }])
     const hoja = libro.hojas.usuarios
-    expect(hoja.celdas[0].slice(0, 3)).toEqual(["id", "nombre", "iniciales"])
+    expect(hoja.celdas[0].slice(0, 3)).toEqual(["id", "numero_empleado", "nombre"])
     expect(hoja.celdas[1][hoja.celdas[0].indexOf("clabe")]).toBe("012180001234567895")
     expect(libro.hojas.solicitudes.celdas[1][2]).toBe("'=HYPERLINK(\"x\")") // no se guarda como fórmula
 

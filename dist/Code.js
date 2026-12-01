@@ -34,6 +34,7 @@ var App = (() => {
       pk: "id",
       cols: {
         id: "s",
+        numero_empleado: "s",
         nombre: "s",
         iniciales: "s",
         correo: "s",
@@ -337,6 +338,8 @@ var App = (() => {
       if (t === "usuarios") {
         if (!c.esAdmin) return "omitir";
         if (despues.id !== antes.id) return false;
+        if (despues.numero_empleado && c.store.rows("usuarios").some((u) => u.id !== antes.id && String(u.numero_empleado || "").trim() === String(despues.numero_empleado).trim()))
+          throw new ErrorApp(`Ya existe un usuario con el n\xFAmero de empleado ${despues.numero_empleado}`, "23505");
         if (despues.administrado_por) {
           const adm = c.porId("usuarios").get(String(despues.administrado_por));
           if (despues.correo || despues.administrado_por === despues.id || !adm || !adm.correo || adm.activo === false) return false;
@@ -713,6 +716,9 @@ var App = (() => {
     if (a.accion === "createUser") {
       const nombre = String(body.nombre ?? body.name ?? "").trim();
       const correo = String(body.correo ?? body.email ?? "").trim().toLowerCase();
+      const numero_empleado = String(body.numero_empleado ?? "").trim();
+      if (!numero_empleado) throw new ErrorAccion("Falta el n\xFAmero de empleado");
+      if (usuarios.some((u) => String(u.numero_empleado || "").trim() === numero_empleado)) throw new ErrorAccion(`Ya existe un usuario con el n\xFAmero de empleado ${numero_empleado}`);
       const administrado_por = body.administrado_por ? String(body.administrado_por) : null;
       const rol = administrado_por ? "usuario" : String(body.rol ?? body.role ?? "");
       if (!nombre || !rol) throw new ErrorAccion("Faltan campos requeridos: nombre y rol");
@@ -730,6 +736,7 @@ var App = (() => {
       const id = c.p.uuid();
       c.store.insert("usuarios", [{
         id,
+        numero_empleado,
         nombre,
         iniciales: iniciales(nombre),
         correo: correo || null,

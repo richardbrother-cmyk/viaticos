@@ -20,7 +20,7 @@ export const SCHEMA: Record<string, TableDef> = {
   usuarios: {
     pk: "id",
     cols: {
-      id: "s", nombre: "s", iniciales: "s", correo: "s", rol: "s", centro_id: "s", gerente_id: "s",
+      id: "s", numero_empleado: "s", nombre: "s", iniciales: "s", correo: "s", rol: "s", centro_id: "s", gerente_id: "s",
       division: "s", clabe: "s", banco: "s", activo: "b", notif_correo: "b", administrado_por: "s",
       suplente_id: "s", suplente_desde: "s", suplente_hasta: "s", created_at: "s",
     },

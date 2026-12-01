@@ -3,7 +3,7 @@
 import { despachar, type Peticion, type Respuesta } from "../../server/core/actions"
 import { MemoryStore, datosDemo, plataformaDemo, type Correo } from "../../server/mock/memory"
 
-const K_DB = "viaticos-demo-db-v2", K_USUARIO = "viaticos-demo-usuario"
+const K_DB = "viaticos-demo-db-v3", K_USUARIO = "viaticos-demo-usuario"
 
 function leer(): Record<string, any[]> {
   try { const g = localStorage.getItem(K_DB); if (g) return JSON.parse(g) } catch { /* se regeneran */ }

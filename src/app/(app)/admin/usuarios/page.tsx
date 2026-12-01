@@ -37,7 +37,7 @@ export default function AdminUsuariosPage() {
   const [loading, setLoading] = useState(true)
   const [editando, setEditando] = useState<any|null>(null)
   const [creando, setCreando] = useState(false)
-  const [nuevoForm, setNuevoForm] = useState({ nombre:"", correo:"", rol:"usuario", centro_id:"", gerente_id:"", division:"4105", sinCorreo:false, administrado_por:"" })
+  const [nuevoForm, setNuevoForm] = useState({ numero_empleado:"", nombre:"", correo:"", rol:"usuario", centro_id:"", gerente_id:"", division:"4105", sinCorreo:false, administrado_por:"" })
   const [guardando, setGuardando] = useState(false)
   const [busqueda, setBusqueda] = useState("")
   const [toast, setToast] = useState<string|null>(null)
@@ -60,7 +60,7 @@ export default function AdminUsuariosPage() {
     setGuardando(true)
     const sb = createClient()
     const row = {
-      nombre:editando.nombre, rol:editando.rol,
+      nombre:editando.nombre, rol:editando.rol, numero_empleado:(editando.numero_empleado||"").trim()||null,
       centro_id:editando.centro_id||null, gerente_id:editando.gerente_id||null,
       ...(!editando.correo ? { administrado_por: editando.administrado_por || null } : {}),
       division:editando.division||"4105", clabe:editando.clabe||null, banco:editando.banco||null,
@@ -73,16 +73,17 @@ export default function AdminUsuariosPage() {
   }
 
   const crearUsuario = async () => {
-    const { nombre,correo,rol,centro_id,gerente_id,division,sinCorreo,administrado_por } = nuevoForm
+    const { numero_empleado,nombre,correo,rol,centro_id,gerente_id,division,sinCorreo,administrado_por } = nuevoForm
     if (!centro_id) { showToast("⚠ Debe asignar un Centro de beneficio al usuario"); return }
+    if (!numero_empleado.trim()) { showToast("⚠ El número de empleado es obligatorio"); return }
     if (!nombre.trim()) { showToast("⚠ El nombre es obligatorio"); return }
     if (sinCorreo ? !administrado_por : !correo.trim()) { showToast(sinCorreo ? "⚠ Elige quién administra sus viáticos" : "⚠ El correo es obligatorio"); return }
     setGuardando(true)
     try {
-      await callWorker("createUser", { nombre,email:sinCorreo?"":correo,rol:sinCorreo?"usuario":rol,administrado_por:sinCorreo?administrado_por:null,centro:centro_id||null,gerente:gerente_id||null,division })
+      await callWorker("createUser", { numero_empleado:numero_empleado.trim(),nombre,email:sinCorreo?"":correo,rol:sinCorreo?"usuario":rol,administrado_por:sinCorreo?administrado_por:null,centro:centro_id||null,gerente:gerente_id||null,division })
       showToast("✓ Usuario creado")
       setCreando(false)
-      setNuevoForm({ nombre:"",correo:"",rol:"usuario",centro_id:"",gerente_id:"",division:"4105",sinCorreo:false,administrado_por:"" })
+      setNuevoForm({ numero_empleado:"",nombre:"",correo:"",rol:"usuario",centro_id:"",gerente_id:"",division:"4105",sinCorreo:false,administrado_por:"" })
       await load()
     } catch(e:any) { showToast("⚠ "+e.message) }
     setGuardando(false)
@@ -100,6 +101,7 @@ export default function AdminUsuariosPage() {
   const filtrados = usuarios.filter(u =>
     !busqueda || u.nombre?.toLowerCase().includes(busqueda.toLowerCase()) ||
     u.correo?.toLowerCase().includes(busqueda.toLowerCase()) ||
+    String(u.numero_empleado||"").includes(busqueda) ||
     u.rol?.toLowerCase().includes(busqueda.toLowerCase()))
 
 
@@ -120,6 +122,9 @@ export default function AdminUsuariosPage() {
           <button className="btn primary" onClick={crearUsuario} disabled={guardando}>{guardando?"Guardando…":"Guardar"}</button>
         </>}>
         <div className="form-grid cols-2">
+          <FormField label="Número de empleado *">
+            <input className="input mono" inputMode="numeric" value={nuevoForm.numero_empleado} onChange={e=>setNuevoForm({...nuevoForm,numero_empleado:e.target.value})}/>
+          </FormField>
           <FormField label="Nombre completo">
             <input className="input" value={nuevoForm.nombre} onChange={e=>setNuevoForm({...nuevoForm,nombre:e.target.value})}/>
           </FormField>
@@ -171,6 +176,9 @@ export default function AdminUsuariosPage() {
           <button className="btn primary" onClick={guardar} disabled={guardando}>{guardando?"Guardando…":"Guardar"}</button>
         </>}>
         {editando && <div className="form-grid cols-2">
+          <FormField label="Número de empleado">
+            <input className="input mono" inputMode="numeric" value={editando.numero_empleado||""} onChange={e=>setEditando({...editando,numero_empleado:e.target.value})}/>
+          </FormField>
           <FormField label="Nombre">
             <input className="input" value={editando.nombre||""} onChange={e=>setEditando({...editando,nombre:e.target.value})}/>
           </FormField>
@@ -217,7 +225,7 @@ export default function AdminUsuariosPage() {
         </div>}
       </Dialog>
 
-      <input className="input" placeholder="Buscar por nombre, correo o rol…" value={busqueda}
+      <input className="input" placeholder="Buscar por nombre, número, correo o rol…" value={busqueda}
         onChange={e=>setBusqueda(e.target.value)} style={{marginBottom:14,maxWidth:380}}/>
 
       <div className="card" style={{padding:0,overflow:"hidden"}}>
@@ -225,7 +233,7 @@ export default function AdminUsuariosPage() {
           <SkeletonList rows={6} card={false}/>
         ) : (
           <table className="t cards">
-            <thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>División</th><th>Centro</th><th></th></tr></thead>
+            <thead><tr><th>Usuario</th><th>No. empleado</th><th>Correo</th><th>Rol</th><th>División</th><th>Centro</th><th></th></tr></thead>
             <tbody>
               {filtrados.map((u:any)=>(
                 <tr key={u.id}>
@@ -233,6 +241,7 @@ export default function AdminUsuariosPage() {
                     <div style={{width:30,height:30,borderRadius:"50%",background:"var(--surface-2)",border:"1px solid var(--border)",display:"grid",placeItems:"center",fontSize:11,fontWeight:700,flexShrink:0}}>{u.iniciales||"??"}</div>
                     <span style={{fontWeight:500}}>{u.nombre}</span>
                   </div></td>
+                  <td className="mono" data-label="No. empleado" style={{fontSize:12,color:u.numero_empleado?"var(--text-2)":"var(--warn)"}}>{u.numero_empleado || "Falta"}</td>
                   <td className="cell-sub" style={{fontSize:12,color:"var(--text-3)"}}>{u.correo || <>Sin correo · lo administra {usuarios.find((x:any)=>x.id===u.administrado_por)?.nombre || "nadie"}</>}</td>
                   <td data-label="Rol"><span style={{fontSize:11,padding:"2px 10px",borderRadius:12,background:ROL_COLOR[u.rol]+"22",color:ROL_COLOR[u.rol],fontWeight:600}}>{u.rol}</span></td>
                   <td className="mono" data-label="División" style={{fontSize:12}}>{u.division||"4105"}</td>

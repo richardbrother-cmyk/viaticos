@@ -68,6 +68,7 @@ export default function PerfilPage() {
         </div>
         <dl className="info-grid">
           {[
+            { label: "Número de empleado", value: u.numero_empleado || "—" },
             { label: "Centro de beneficio", value: u.centro ? `${u.centro.id}, ${u.centro.nombre}` : "—", icon: Building2 },
             { label: "Departamento", value: u.centro?.depto || "—" },
             { label: "Gerente", value: (u.gerente as any)?.nombre || "—", icon: Users },

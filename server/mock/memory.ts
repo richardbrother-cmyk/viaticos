@@ -26,9 +26,10 @@ const dias = (n: number) => new Date(Date.now() - n * 86400000).toISOString()
 
 /** Datos de ejemplo: un usuario por rol y solicitudes en cada etapa del flujo. */
 export function datosDemo(): Record<string, Row[]> {
+  let n_emp = 1
   const u = (id: string, nombre: string, rol: string, extra: Row = {}): Row => ({
     id, nombre, iniciales: nombre.split(" ").map(p => p[0]).slice(0, 2).join("").toUpperCase(),
-    correo: `${id}@demo.test`, rol, centro_id: "CB-100", gerente_id: null, division: "4105",
+    numero_empleado: String(1000 + (n_emp++)), correo: `${id}@demo.test`, rol, centro_id: "CB-100", gerente_id: null, division: "4105",
     clabe: null, banco: null, activo: true, notif_correo: true, created_at: dias(90), ...extra,
   })
   const s = (id: string, tipo: string, concepto: string, usuario_id: string, monto: number, status: string, d: number, extra: Row = {}): Row => ({

@@ -127,6 +127,9 @@ const Reglas = {
     if (t === "usuarios") {
       if (!c.esAdmin) return "omitir"
       if (despues.id !== antes.id) return false
+      // El número de empleado no se repite
+      if (despues.numero_empleado && c.store.rows("usuarios").some(u => u.id !== antes.id && String(u.numero_empleado || "").trim() === String(despues.numero_empleado).trim()))
+        throw new ErrorApp(`Ya existe un usuario con el número de empleado ${despues.numero_empleado}`, "23505")
       // Solo se administra a quien no tiene correo, y lo administra alguien que sí entra a la app
       if (despues.administrado_por) {
         const adm = c.porId("usuarios").get(String(despues.administrado_por))

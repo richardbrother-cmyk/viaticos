@@ -83,6 +83,10 @@ Quien no tiene cuenta de Google de la organización no puede entrar a la app, pe
 - Quien captura **no puede autorizar ni validar** esas solicitudes, aunque sea su gerente o administrador: las autoriza otra persona. Si quien captura es además el gerente, el aviso de autorización va a administración.
 - Los avisos dirigidos al usuario sin correo le llegan a quien lo administra, por correo y en Notificaciones, con el nombre de la persona al inicio.
 
+## Reporte de liberaciones (tesorería)
+
+En Tesorería → Pagados se elige un rango de fechas (por fecha de liberación del pago) y el botón **Reporte PDF** genera el reporte de lo que muestra la tabla: número de solicitud, tipo, solicitante con su número de empleado, fecha de liberación, quién autorizó, concepto y monto, con el total al final. El PDF se guarda en la carpeta de comprobantes de Drive, dentro de `reportes`, y se abre en una pestaña nueva. La fecha de liberación y quién autorizó salen de la bitácora.
+
 ## La base de datos en Sheets
 
 Una hoja por tabla: `usuarios`, `centros`, `divisiones`, `cuentas_contables`, `limites_gasto`, `ajustes`, `solicitudes`, `solicitud_items`, `comprobantes_cfdi`, `notificaciones`, `bitacora` y `archivos`. La fila 1 son los nombres de las columnas (no los cambies) y todas las celdas tienen formato de texto, para que no se pierdan ceros a la izquierda ni los 18 dígitos de una CLABE. Los catálogos se pueden cargar pegando filas directamente en la hoja. El esquema está en `server/core/schema.ts`.

@@ -47,6 +47,9 @@ function adminUsuarios(c: Ctx, a: { accion: string; body: Row }) {
   if (a.accion === "createUser") {
     const nombre = String(body.nombre ?? body.name ?? "").trim()
     const correo = String(body.correo ?? body.email ?? "").trim().toLowerCase()
+    const numero_empleado = String(body.numero_empleado ?? "").trim()
+    if (!numero_empleado) throw new ErrorAccion("Falta el número de empleado")
+    if (usuarios.some(u => String(u.numero_empleado || "").trim() === numero_empleado)) throw new ErrorAccion(`Ya existe un usuario con el número de empleado ${numero_empleado}`)
     const administrado_por = body.administrado_por ? String(body.administrado_por) : null
     // Sin correo solo se puede dar de alta a alguien cuyos viáticos captura otra persona
     const rol = administrado_por ? "usuario" : String(body.rol ?? body.role ?? "")
@@ -64,7 +67,7 @@ function adminUsuarios(c: Ctx, a: { accion: string; body: Row }) {
     }
     const id = c.p.uuid()
     c.store.insert("usuarios", [{
-      id, nombre, iniciales: iniciales(nombre), correo: correo || null, rol, administrado_por,
+      id, numero_empleado, nombre, iniciales: iniciales(nombre), correo: correo || null, rol, administrado_por,
       centro_id: body.centro_id ?? body.centro ?? null,
       gerente_id: body.gerente_id ?? body.gerente ?? null,
       division: body.division ?? null,
