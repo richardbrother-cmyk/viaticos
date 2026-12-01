@@ -4,6 +4,7 @@
 import { Ctx, ejecutar, type Consulta } from "./engine"
 import type { Platform } from "./platform"
 import type { Row } from "./schema"
+import { importarUsuarios } from "./importar"
 
 const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"]
 const EXT_PERMITIDAS = /\.(xml|pdf|png|jpe?g|webp|heic|heif|gif)$/i
@@ -257,11 +258,13 @@ export interface Respuesta { data?: any; error?: string }
 
 const ACCIONES: Record<string, (c: Ctx, a: any) => any> = {
   boot, adminUsuarios, preferenciaCorreo, subir, urlsDeArchivos, borrarArchivos, avisar, validarSat,
+  importarUsuarios: (c, a) => { try { return importarUsuarios(c, a) } catch (e: any) { throw new ErrorAccion(e?.message || String(e)) } },
 }
 
 /** Las lecturas no necesitan candado; cualquier otra petición sí. */
 export function soloLectura(reqs: Peticion[]): boolean {
   return reqs.every(r => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat"
+    || (r.fn === "importarUsuarios" && !r.args?.aplicar) // la revisión previa no escribe
     || (r.fn === "q" && (r.args as Consulta)?.op === "select"))
 }
 

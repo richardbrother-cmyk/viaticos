@@ -83,6 +83,16 @@ Quien no tiene cuenta de Google de la organización no puede entrar a la app, pe
 - Quien captura **no puede autorizar ni validar** esas solicitudes, aunque sea su gerente o administrador: las autoriza otra persona. Si quien captura es además el gerente, el aviso de autorización va a administración.
 - Los avisos dirigidos al usuario sin correo le llegan a quien lo administra, por correo y en Notificaciones, con el nombre de la persona al inicio.
 
+## Exportar y cargar usuarios en lote
+
+En Administración → Usuarios:
+
+- **Exportar** descarga un CSV con todos los usuarios, activos e inactivos.
+- **Carga masiva** recibe un CSV con una persona por fila. El layout se descarga desde esa misma ventana (hay una copia en `plantillas/layout_usuarios.csv`) y tiene las mismas columnas que la exportación, así que el archivo exportado se puede editar y volver a subir.
+- Cada fila actualiza a quien ya tenga ese número de empleado, o lo crea si no existe. Gerente y administrador se indican por número de empleado y pueden venir en el mismo archivo. La carga nunca borra usuarios: quien no venga en el archivo queda igual.
+- Primero se revisa el archivo completo y se muestran los problemas con su número de fila. Si hay uno solo, no se guarda nada.
+- En Excel hay que guardar como "CSV UTF-8 (delimitado por comas)" y dar formato de Texto a las columnas de número de empleado y CLABE.
+
 ## Reporte de liberaciones (tesorería)
 
 En Tesorería → Pagados se elige un rango de fechas (por fecha de liberación del pago) y el botón **Reporte PDF** genera el reporte de lo que muestra la tabla: número de solicitud, tipo, solicitante con su número de empleado, fecha de liberación, quién autorizó, concepto y monto, con el total al final. El PDF se guarda en la carpeta de comprobantes de Drive, dentro de `reportes`, y se abre en una pestaña nueva. La fecha de liberación y quién autorizó salen de la bitácora.

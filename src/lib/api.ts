@@ -10,3 +10,11 @@ export const validarCfdisSat = (cfdis: unknown[]) =>
 export const adminUsuarios = (accion: string, body: unknown) => llamar<any>("adminUsuarios", { accion, body })
 
 export const guardarPreferenciaCorreo = (activo: boolean) => llamar<{ ok: boolean; activo: boolean }>("preferenciaCorreo", { activo })
+
+export interface ResultadoImportacion {
+  ok: boolean; aplicado: boolean; total: number; nuevos: number; actualizados: number
+  errores: { fila: number; mensaje: string }[]
+}
+/** Carga masiva de usuarios. Sin `aplicar` solo revisa el archivo y dice qué pasaría. */
+export const importarUsuarios = (filas: Record<string, string>[], aplicar: boolean) =>
+  llamar<ResultadoImportacion>("importarUsuarios", { filas, aplicar }, true)

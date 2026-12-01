@@ -1,0 +1,156 @@
+// Carga masiva de usuarios. Recibe las filas ya leídas del archivo (una por persona, con
+// las columnas del layout) y las valida todas antes de escribir nada: si una sola fila
+// tiene un error no se guarda ninguna, para no dejar la carga a medias.
+//
+// Una fila actualiza al usuario que ya tenga ese número de empleado (o, si todavía no
+// tiene número, ese correo); si no existe, lo crea. Gerente y administrador se indican
+// por número de empleado y pueden venir en el mismo archivo.
+
+import type { Ctx } from "./engine"
+import type { Row } from "./schema"
+
+export const COLUMNAS_USUARIOS = [
+  "numero_empleado", "nombre", "correo", "rol", "centro", "division",
+  "gerente_numero_empleado", "administrado_por_numero_empleado", "clabe", "banco", "acceso_polizas", "activo",
+] as const
+
+const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"]
+const MAX_FILAS = 1000
+const txt = (v: any) => String(v ?? "").trim()
+const siNo = (v: any, porDefecto: boolean): boolean | null => {
+  const s = txt(v).toLowerCase()
+  if (!s) return porDefecto
+  if (["si", "sí", "s", "1", "true", "verdadero", "x", "yes"].includes(s)) return true
+  if (["no", "n", "0", "false", "falso"].includes(s)) return false
+  return null
+}
+const iniciales = (nombre: string) => nombre.split(/\s+/).filter(Boolean).map(w => w[0]).join("").toUpperCase().slice(0, 3)
+
+export interface ResultadoImportacion {
+  ok: boolean; aplicado: boolean; total: number; nuevos: number; actualizados: number
+  errores: { fila: number; mensaje: string }[]
+}
+
+export function importarUsuarios(c: Ctx, a: { filas: Row[]; aplicar?: boolean }): ResultadoImportacion {
+  if (!c.yo) throw new Error("Sesión no válida")
+  if (c.rol !== "admin") throw new Error("Solo administración puede hacer cargas masivas de usuarios")
+  const filas = Array.isArray(a.filas) ? a.filas : []
+  if (!filas.length) throw new Error("El archivo no trae filas de usuarios")
+  if (filas.length > MAX_FILAS) throw new Error(`El archivo trae ${filas.length} filas; el máximo por carga es ${MAX_FILAS}`)
+
+  const existentes = c.store.rows("usuarios")
+  const centros = new Set(c.store.rows("centros").map(x => txt(x.id).toUpperCase()))
+  const divisiones = new Set(c.store.rows("divisiones").map(x => txt(x.codigo)))
+  const errores: ResultadoImportacion["errores"] = []
+  const err = (i: number, mensaje: string) => errores.push({ fila: i + 2, mensaje }) // +2: encabezado y base 1
+
+  // 1) Cada fila se empareja con un usuario existente (o ninguno) y se le reserva un id
+  const plan = filas.map((f, i) => {
+    const numero = txt(f.numero_empleado), correo = txt(f.correo).toLowerCase()
+    let actual = numero ? existentes.find(u => txt(u.numero_empleado) === numero) : undefined
+    if (!actual && correo) {
+      const porCorreo = existentes.find(u => txt(u.correo).toLowerCase() === correo)
+      if (porCorreo && !txt(porCorreo.numero_empleado)) actual = porCorreo
+    }
+    return { f, i, numero, correo, actual, id: actual?.id || c.p.uuid() }
+  })
+
+  // Índices de "cómo quedaría todo" para resolver referencias y detectar repetidos
+  const idPorNumero = new Map<string, string>(), correoFinal = new Map<string, string>(), conCorreo = new Set<string>()
+  const tocados = new Set(plan.filter(p => p.actual).map(p => p.id))
+  existentes.forEach(u => {
+    if (tocados.has(u.id)) return
+    if (txt(u.numero_empleado)) idPorNumero.set(txt(u.numero_empleado), u.id)
+    if (txt(u.correo)) { correoFinal.set(txt(u.correo).toLowerCase(), u.id); conCorreo.add(u.id) }
+  })
+  plan.forEach(p => {
+    if (!p.numero) return
+    if (idPorNumero.has(p.numero)) err(p.i, `El número de empleado ${p.numero} está repetido`)
+    else idPorNumero.set(p.numero, p.id)
+    const administrado = !!txt(p.f.administrado_por_numero_empleado)
+    if (p.correo && !administrado) {
+      if (correoFinal.has(p.correo)) err(p.i, `El correo ${p.correo} está repetido o ya lo usa otra persona`)
+      else { correoFinal.set(p.correo, p.id); conCorreo.add(p.id) }
+    }
+  })
+
+  // 2) Validación y armado de cada fila
+  const resultado = plan.map(p => {
+    const { f, i, numero, correo, actual } = p
+    const nombre = txt(f.nombre)
+    if (!numero) err(i, "Falta el número de empleado")
+    if (!nombre) err(i, "Falta el nombre")
+
+    const numAdmin = txt(f.administrado_por_numero_empleado)
+    let administrado_por: string | null = null
+    if (numAdmin) {
+      if (correo) err(i, "Una persona administrada por otra no lleva correo: deja vacía una de las dos columnas")
+      const idAdmin = idPorNumero.get(numAdmin)
+      if (!idAdmin) err(i, `No existe el número de empleado ${numAdmin} indicado en administrado_por`)
+      else if (idAdmin === p.id) err(i, "Una persona no puede administrarse a sí misma")
+      else if (!conCorreo.has(idAdmin)) err(i, `Quien administra (${numAdmin}) debe tener correo`)
+      else administrado_por = idAdmin
+    } else if (!correo) err(i, "Falta el correo (o indica quién administra sus viáticos)")
+    else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) err(i, `El correo "${correo}" no es válido`)
+
+    let rol = txt(f.rol).toLowerCase() || (actual ? txt(actual.rol) : "usuario") || "usuario"
+    if (rol === "tesorería") rol = "tesoreria"
+    if (!ROLES.includes(rol)) err(i, `Rol "${txt(f.rol)}" no válido. Usa: ${ROLES.filter(r => r !== "demo").join(", ")}`)
+    if (administrado_por && rol !== "usuario") err(i, "Una persona sin correo solo puede tener rol usuario")
+
+    const centro = txt(f.centro).toUpperCase()
+    if (!centro) err(i, "Falta el centro de beneficio")
+    else if (!centros.has(centro)) err(i, `No existe el centro "${centro}". Dalo de alta primero en Centros`)
+
+    const division = txt(f.division) || (actual ? txt(actual.division) : "")
+    if (division && divisiones.size && !divisiones.has(division)) err(i, `No existe la división "${division}"`)
+
+    const numGerente = txt(f.gerente_numero_empleado)
+    let gerente_id: string | null = null
+    if (numGerente) {
+      const idG = idPorNumero.get(numGerente)
+      if (!idG) err(i, `No existe el número de empleado ${numGerente} indicado como gerente`)
+      else if (idG === p.id) err(i, "Una persona no puede ser su propio gerente")
+      else gerente_id = idG
+    }
+
+    let clabe = txt(f.clabe).replace(/^="?|"$/g, "").replace(/[\s-]/g, "")
+    if (/e\+?\d+$/i.test(clabe)) err(i, "La CLABE viene en notación científica: da formato de Texto a esa columna en Excel y vuelve a escribirla")
+    else if (clabe && !/^\d{18}$/.test(clabe)) err(i, "La CLABE debe tener 18 dígitos")
+
+    const acceso = siNo(f.acceso_polizas, actual ? actual.acceso_polizas === true : false)
+    const activo = siNo(f.activo, actual ? actual.activo !== false : true)
+    if (acceso === null) err(i, 'acceso_polizas debe ser "si" o "no"')
+    if (activo === null) err(i, 'activo debe ser "si" o "no"')
+    if (acceso && administrado_por) err(i, "Una persona sin correo no puede tener acceso a pólizas")
+
+    // Quien hace la carga no puede quitarse a sí mismo el acceso de administración
+    if (actual && actual.id === c.realId && (rol !== "admin" || activo === false)) err(i, "No puedes quitarte el rol admin ni desactivarte en una carga masiva")
+
+    const fila: Row = {
+      ...(actual || { notif_correo: true, suplente_id: null, suplente_desde: null, suplente_hasta: null, created_at: c.p.now().toISOString() }),
+      id: p.id, numero_empleado: numero, nombre, iniciales: iniciales(nombre), correo: administrado_por ? null : correo || null,
+      rol, centro_id: centro || null, division: division || null, gerente_id, administrado_por,
+      clabe: clabe || (actual ? actual.clabe ?? null : null), banco: txt(f.banco) || (actual ? actual.banco ?? null : null),
+      acceso_polizas: acceso === true, activo: activo !== false,
+    }
+    return { fila, actual }
+  })
+
+  // Alguien que administra a otros no puede quedarse sin correo
+  resultado.forEach(({ fila }, i) => {
+    if (!fila.correo && resultado.some(r => r.fila.administrado_por === fila.id)) err(i, "Esta persona administra a otras: necesita correo")
+  })
+
+  const nuevos = resultado.filter(r => !r.actual).length
+  const base = { total: filas.length, nuevos, actualizados: filas.length - nuevos }
+  errores.sort((x, y) => x.fila - y.fila)
+  if (errores.length || !a.aplicar) return { ok: !errores.length, aplicado: false, ...base, errores: errores.slice(0, 200) }
+
+  const cambios = resultado.filter(r => r.actual).map(r => ({ idx: existentes.indexOf(r.actual as Row), fila: r.fila }))
+  if (cambios.length) c.store.update("usuarios", cambios)
+  const altas = resultado.filter(r => !r.actual).map(r => r.fila)
+  if (altas.length) c.store.insert("usuarios", altas)
+  c.invalidar("usuarios")
+  return { ok: true, aplicado: true, ...base, errores: [] }
+}

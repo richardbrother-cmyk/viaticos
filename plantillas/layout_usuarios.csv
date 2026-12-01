@@ -1,0 +1,4 @@
+﻿"numero_empleado","nombre","correo","rol","centro","division","gerente_numero_empleado","administrado_por_numero_empleado","clabe","banco","acceso_polizas","activo"
+"=""EJEMPLO-1""","María Gerente Ejemplo","maria.gerente@zapata.com.mx","gerente","CB-100","4105","","","=""012180001234567895""","BBVA","no","si"
+"=""EJEMPLO-2""","Juan Vendedor Ejemplo","juan.vendedor@zapata.com.mx","usuario","CB-100","4105","=""EJEMPLO-1""","","","","no","si"
+"=""EJEMPLO-3""","Pedro Chofer Sin Correo","","usuario","CB-100","4105","=""EJEMPLO-1""","=""EJEMPLO-2""","","","no","si"

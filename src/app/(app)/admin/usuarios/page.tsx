@@ -6,9 +6,10 @@ import { esDemo, MSG_DEMO_BLOQUEADO, rolesAsignables } from "@/lib/permisos"
 import { Toast } from "@/components/ui/Toast"
 import { Dialog } from "@/components/ui/Dialog"
 import { useConfirm } from "@/components/ui/Confirm"
-import { Plus, X } from "lucide-react"
+import { Plus, X, Download, Upload } from "lucide-react"
 import { SkeletonList } from "@/components/ui/Skeleton"
 import { adminUsuarios } from "@/lib/api"
+import { CargaMasivaUsuarios, exportarUsuarios } from "@/components/UsuariosMasivo"
 
 
 // Alta y baja de usuarios pasan por el servidor, que aplica las reglas de administración.
@@ -39,6 +40,7 @@ export default function AdminUsuariosPage() {
   const [creando, setCreando] = useState(false)
   const [nuevoForm, setNuevoForm] = useState({ numero_empleado:"", nombre:"", correo:"", rol:"usuario", centro_id:"", gerente_id:"", division:"4105", sinCorreo:false, administrado_por:"", acceso_polizas:false })
   const [guardando, setGuardando] = useState(false)
+  const [cargaMasiva, setCargaMasiva] = useState(false)
   const [busqueda, setBusqueda] = useState("")
   const [toast, setToast] = useState<string|null>(null)
 
@@ -111,8 +113,17 @@ export default function AdminUsuariosPage() {
     <>
       <div className="page-head">
         <div><h1 className="page-title">Usuarios</h1><div className="page-sub">{usuarios.length} registrados</div></div>
-        <button className="btn primary" onClick={()=>setCreando(true)}><Plus size={15} strokeWidth={2}/> Nuevo usuario</button>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          <button className="btn" onClick={async()=>{ const n = await exportarUsuarios(); showToast(`✓ ${n} usuarios exportados`) }} title="Descarga todos los usuarios, activos e inactivos, en un archivo CSV">
+            <Download size={15} strokeWidth={2}/> Exportar
+          </button>
+          {!soyDemo && <button className="btn" onClick={()=>setCargaMasiva(true)}><Upload size={15} strokeWidth={2}/> Carga masiva</button>}
+          <button className="btn primary" onClick={()=>setCreando(true)}><Plus size={15} strokeWidth={2}/> Nuevo usuario</button>
+        </div>
       </div>
+
+      <CargaMasivaUsuarios open={cargaMasiva} onClose={()=>setCargaMasiva(false)}
+        onListo={async r => { setCargaMasiva(false); showToast(`✓ Carga terminada: ${r.nuevos} nuevos, ${r.actualizados} actualizados`); await load() }}/>
 
       <Toast message={toast}/>
 

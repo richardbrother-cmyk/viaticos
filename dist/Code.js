@@ -681,8 +681,139 @@ var App = (() => {
     return ordenar(filas, q.order);
   }
 
-  // server/core/actions.ts
+  // server/core/importar.ts
   var ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"];
+  var MAX_FILAS = 1e3;
+  var txt = (v) => String(v ?? "").trim();
+  var siNo = (v, porDefecto) => {
+    const s = txt(v).toLowerCase();
+    if (!s) return porDefecto;
+    if (["si", "s\xED", "s", "1", "true", "verdadero", "x", "yes"].includes(s)) return true;
+    if (["no", "n", "0", "false", "falso"].includes(s)) return false;
+    return null;
+  };
+  var iniciales = (nombre) => nombre.split(/\s+/).filter(Boolean).map((w) => w[0]).join("").toUpperCase().slice(0, 3);
+  function importarUsuarios(c, a) {
+    if (!c.yo) throw new Error("Sesi\xF3n no v\xE1lida");
+    if (c.rol !== "admin") throw new Error("Solo administraci\xF3n puede hacer cargas masivas de usuarios");
+    const filas = Array.isArray(a.filas) ? a.filas : [];
+    if (!filas.length) throw new Error("El archivo no trae filas de usuarios");
+    if (filas.length > MAX_FILAS) throw new Error(`El archivo trae ${filas.length} filas; el m\xE1ximo por carga es ${MAX_FILAS}`);
+    const existentes = c.store.rows("usuarios");
+    const centros = new Set(c.store.rows("centros").map((x) => txt(x.id).toUpperCase()));
+    const divisiones = new Set(c.store.rows("divisiones").map((x) => txt(x.codigo)));
+    const errores = [];
+    const err = (i, mensaje) => errores.push({ fila: i + 2, mensaje });
+    const plan = filas.map((f, i) => {
+      const numero = txt(f.numero_empleado), correo = txt(f.correo).toLowerCase();
+      let actual = numero ? existentes.find((u) => txt(u.numero_empleado) === numero) : void 0;
+      if (!actual && correo) {
+        const porCorreo = existentes.find((u) => txt(u.correo).toLowerCase() === correo);
+        if (porCorreo && !txt(porCorreo.numero_empleado)) actual = porCorreo;
+      }
+      return { f, i, numero, correo, actual, id: actual?.id || c.p.uuid() };
+    });
+    const idPorNumero = /* @__PURE__ */ new Map(), correoFinal = /* @__PURE__ */ new Map(), conCorreo = /* @__PURE__ */ new Set();
+    const tocados = new Set(plan.filter((p) => p.actual).map((p) => p.id));
+    existentes.forEach((u) => {
+      if (tocados.has(u.id)) return;
+      if (txt(u.numero_empleado)) idPorNumero.set(txt(u.numero_empleado), u.id);
+      if (txt(u.correo)) {
+        correoFinal.set(txt(u.correo).toLowerCase(), u.id);
+        conCorreo.add(u.id);
+      }
+    });
+    plan.forEach((p) => {
+      if (!p.numero) return;
+      if (idPorNumero.has(p.numero)) err(p.i, `El n\xFAmero de empleado ${p.numero} est\xE1 repetido`);
+      else idPorNumero.set(p.numero, p.id);
+      const administrado = !!txt(p.f.administrado_por_numero_empleado);
+      if (p.correo && !administrado) {
+        if (correoFinal.has(p.correo)) err(p.i, `El correo ${p.correo} est\xE1 repetido o ya lo usa otra persona`);
+        else {
+          correoFinal.set(p.correo, p.id);
+          conCorreo.add(p.id);
+        }
+      }
+    });
+    const resultado = plan.map((p) => {
+      const { f, i, numero, correo, actual } = p;
+      const nombre = txt(f.nombre);
+      if (!numero) err(i, "Falta el n\xFAmero de empleado");
+      if (!nombre) err(i, "Falta el nombre");
+      const numAdmin = txt(f.administrado_por_numero_empleado);
+      let administrado_por = null;
+      if (numAdmin) {
+        if (correo) err(i, "Una persona administrada por otra no lleva correo: deja vac\xEDa una de las dos columnas");
+        const idAdmin = idPorNumero.get(numAdmin);
+        if (!idAdmin) err(i, `No existe el n\xFAmero de empleado ${numAdmin} indicado en administrado_por`);
+        else if (idAdmin === p.id) err(i, "Una persona no puede administrarse a s\xED misma");
+        else if (!conCorreo.has(idAdmin)) err(i, `Quien administra (${numAdmin}) debe tener correo`);
+        else administrado_por = idAdmin;
+      } else if (!correo) err(i, "Falta el correo (o indica qui\xE9n administra sus vi\xE1ticos)");
+      else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) err(i, `El correo "${correo}" no es v\xE1lido`);
+      let rol = txt(f.rol).toLowerCase() || (actual ? txt(actual.rol) : "usuario") || "usuario";
+      if (rol === "tesorer\xEDa") rol = "tesoreria";
+      if (!ROLES.includes(rol)) err(i, `Rol "${txt(f.rol)}" no v\xE1lido. Usa: ${ROLES.filter((r) => r !== "demo").join(", ")}`);
+      if (administrado_por && rol !== "usuario") err(i, "Una persona sin correo solo puede tener rol usuario");
+      const centro = txt(f.centro).toUpperCase();
+      if (!centro) err(i, "Falta el centro de beneficio");
+      else if (!centros.has(centro)) err(i, `No existe el centro "${centro}". Dalo de alta primero en Centros`);
+      const division = txt(f.division) || (actual ? txt(actual.division) : "");
+      if (division && divisiones.size && !divisiones.has(division)) err(i, `No existe la divisi\xF3n "${division}"`);
+      const numGerente = txt(f.gerente_numero_empleado);
+      let gerente_id = null;
+      if (numGerente) {
+        const idG = idPorNumero.get(numGerente);
+        if (!idG) err(i, `No existe el n\xFAmero de empleado ${numGerente} indicado como gerente`);
+        else if (idG === p.id) err(i, "Una persona no puede ser su propio gerente");
+        else gerente_id = idG;
+      }
+      let clabe = txt(f.clabe).replace(/^="?|"$/g, "").replace(/[\s-]/g, "");
+      if (/e\+?\d+$/i.test(clabe)) err(i, "La CLABE viene en notaci\xF3n cient\xEDfica: da formato de Texto a esa columna en Excel y vuelve a escribirla");
+      else if (clabe && !/^\d{18}$/.test(clabe)) err(i, "La CLABE debe tener 18 d\xEDgitos");
+      const acceso = siNo(f.acceso_polizas, actual ? actual.acceso_polizas === true : false);
+      const activo = siNo(f.activo, actual ? actual.activo !== false : true);
+      if (acceso === null) err(i, 'acceso_polizas debe ser "si" o "no"');
+      if (activo === null) err(i, 'activo debe ser "si" o "no"');
+      if (acceso && administrado_por) err(i, "Una persona sin correo no puede tener acceso a p\xF3lizas");
+      if (actual && actual.id === c.realId && (rol !== "admin" || activo === false)) err(i, "No puedes quitarte el rol admin ni desactivarte en una carga masiva");
+      const fila = {
+        ...actual || { notif_correo: true, suplente_id: null, suplente_desde: null, suplente_hasta: null, created_at: c.p.now().toISOString() },
+        id: p.id,
+        numero_empleado: numero,
+        nombre,
+        iniciales: iniciales(nombre),
+        correo: administrado_por ? null : correo || null,
+        rol,
+        centro_id: centro || null,
+        division: division || null,
+        gerente_id,
+        administrado_por,
+        clabe: clabe || (actual ? actual.clabe ?? null : null),
+        banco: txt(f.banco) || (actual ? actual.banco ?? null : null),
+        acceso_polizas: acceso === true,
+        activo: activo !== false
+      };
+      return { fila, actual };
+    });
+    resultado.forEach(({ fila }, i) => {
+      if (!fila.correo && resultado.some((r) => r.fila.administrado_por === fila.id)) err(i, "Esta persona administra a otras: necesita correo");
+    });
+    const nuevos = resultado.filter((r) => !r.actual).length;
+    const base = { total: filas.length, nuevos, actualizados: filas.length - nuevos };
+    errores.sort((x, y) => x.fila - y.fila);
+    if (errores.length || !a.aplicar) return { ok: !errores.length, aplicado: false, ...base, errores: errores.slice(0, 200) };
+    const cambios = resultado.filter((r) => r.actual).map((r) => ({ idx: existentes.indexOf(r.actual), fila: r.fila }));
+    if (cambios.length) c.store.update("usuarios", cambios);
+    const altas = resultado.filter((r) => !r.actual).map((r) => r.fila);
+    if (altas.length) c.store.insert("usuarios", altas);
+    c.invalidar("usuarios");
+    return { ok: true, aplicado: true, ...base, errores: [] };
+  }
+
+  // server/core/actions.ts
+  var ROLES2 = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"];
   var EXT_PERMITIDAS = /\.(xml|pdf|png|jpe?g|webp|heic|heif|gif)$/i;
   var MAX_BASE64 = 14 * 1024 * 1024;
   var ErrorAccion = class extends Error {
@@ -690,7 +821,7 @@ var App = (() => {
   var exigir = (c) => {
     if (!c.yo) throw new ErrorAccion("Sesi\xF3n no v\xE1lida");
   };
-  function iniciales(nombre) {
+  function iniciales2(nombre) {
     return (nombre || "").split(/\s+/).filter(Boolean).map((w) => w[0]).join("").toUpperCase().slice(0, 3);
   }
   function esc(s) {
@@ -730,7 +861,7 @@ var App = (() => {
       const administrado_por = body.administrado_por ? String(body.administrado_por) : null;
       const rol = administrado_por ? "usuario" : String(body.rol ?? body.role ?? "");
       if (!nombre || !rol) throw new ErrorAccion("Faltan campos requeridos: nombre y rol");
-      if (!ROLES.includes(rol)) throw new ErrorAccion("Rol inv\xE1lido");
+      if (!ROLES2.includes(rol)) throw new ErrorAccion("Rol inv\xE1lido");
       if (c.rol === "demo" && rol !== "usuario") throw new ErrorAccion("Modo demo: solo puedes crear usuarios con rol usuario");
       if (administrado_por) {
         if (correo) throw new ErrorAccion("Un usuario administrado por otra persona no lleva correo");
@@ -746,7 +877,7 @@ var App = (() => {
         id,
         numero_empleado,
         nombre,
-        iniciales: iniciales(nombre),
+        iniciales: iniciales2(nombre),
         correo: correo || null,
         rol,
         administrado_por,
@@ -932,10 +1063,17 @@ Enviado por ${c.yo.nombre}.`,
     urlsDeArchivos,
     borrarArchivos,
     avisar,
-    validarSat
+    validarSat,
+    importarUsuarios: (c, a) => {
+      try {
+        return importarUsuarios(c, a);
+      } catch (e) {
+        throw new ErrorAccion(e?.message || String(e));
+      }
+    }
   };
   function soloLectura(reqs) {
-    return reqs.every((r) => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat" || r.fn === "q" && r.args?.op === "select");
+    return reqs.every((r) => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat" || r.fn === "importarUsuarios" && !r.args?.aplicar || r.fn === "q" && r.args?.op === "select");
   }
   function despachar(p, reqs) {
     let c;
