@@ -24,7 +24,7 @@ export function useCatalogos() {
       cuenta: c.cuenta, nombre: c.nombre, grupo: c.grupo, activo: c.activo,
     }))
     catalogos.usuarios = (usuariosRes.data || []).map((u) => ({
-      id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol,
+      id: u.id, numeroEmpleado: u.numero_empleado || null, nombre: u.nombre, correo: u.correo, rol: u.rol,
       iniciales: u.iniciales, centro: u.centro_id, gerente: u.gerente_id,
       division: u.division || "4105", clabe: u.clabe, banco: u.banco,
       suplanteId: u.suplente_id, suplantaDesde: u.suplente_desde, suplantaHasta: u.suplente_hasta,

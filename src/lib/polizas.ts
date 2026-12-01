@@ -42,14 +42,16 @@ export function generarPolizas(
     const centroId = c ? c.id : u.centro || ""
     const fechaFmt = fmtFecha(s.fecha)
     const polRef = `POL-${String(numPoliza).padStart(4, "0")}`
+    // La cuenta del deudor es el número de empleado; si aún no lo tiene capturado se avisa en la propia póliza
+    const cuentaDeudor = (u.numeroEmpleado || "").trim() || "SIN-NUMERO"
     const base = { poliza: polRef, folio: s.id, fecha: fechaFmt, centro: centroId, area: c?.nombre || centroId }
 
     if (s.tipo === "anticipo") {
       const division = u.division || "4105"
       const cuentaBanco = getBancosAccount(division)
       const cuentaBancoNombre = findCuenta(cuentaBanco)?.nombre || `Bancos ${division}`
-      lineas.push({ ...base, division, cuenta: u.id,
-        nombreCuenta: `Deudor ${u.nombre} (${u.id})`,
+      lineas.push({ ...base, division, cuenta: cuentaDeudor,
+        nombreCuenta: `Deudor ${u.nombre}`,
         tipo: "C", debe: s.monto, haber: 0,
         concepto: s.concepto, proveedor: u.nombre, usuario: u.nombre, ref: s.id, _archivos: [] })
       lineas.push({ ...base, division, cuenta: cuentaBanco,
@@ -74,7 +76,7 @@ export function generarPolizas(
           tipo: "C", debe: s.monto, haber: 0,
           concepto: `Reintegro de saldo · ${u.nombre}`, proveedor: u.nombre, usuario: u.nombre,
           ref: s.id, _archivos: archivos })
-        lineas.push({ ...base, division, cuenta: u.id,
+        lineas.push({ ...base, division, cuenta: cuentaDeudor,
           nombreCuenta: `Deudor ${u.nombre}`,
           tipo: "A", debe: 0, haber: s.monto,
           concepto: `Cancelación deudor por reintegro · ${s.anticipoRef || s.id}`,

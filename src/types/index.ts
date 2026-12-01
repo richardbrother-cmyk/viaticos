@@ -8,6 +8,7 @@ export type SolicitudTipo = "anticipo" | "reembolso" | "comprobacion"
 
 export interface Usuario {
   id: string
+  numeroEmpleado?: string | null
   nombre: string
   correo: string
   rol: Rol
