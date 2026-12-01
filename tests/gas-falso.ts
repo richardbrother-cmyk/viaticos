@@ -30,9 +30,11 @@ export function crearGas(codigo: string, email = "admin@empresa.com"): GasFalso 
     getId: () => id, getUrl: () => "https://drive.google.com/drive/folders/" + id,
     getFoldersByName(nombre: string) { const f = this.subs[nombre]; let dado = false; return { hasNext: () => !!f && !dado, next: () => { dado = true; return f } } },
     createFolder(nombre: string) { return (this.subs[nombre] = carpeta(id + "/" + nombre)) },
+    getFilesByName(nombre: string) { const fs = Object.values(estado.archivos).filter((f: any) => f.carpeta === id && f.blob.nombre === nombre && !f.papelera); let i = 0; return { hasNext: () => i < fs.length, next: () => fs[i++] } },
     createFile(blob: any) {
       const fid = "f" + ++n
       const f: any = { id: fid, blob, carpeta: id, acceso: "PRIVATE", lectores: [] as string[], papelera: false,
+        getBlob: () => ({ bytes: blob.bytes, nombre: blob.nombre, setName(n: string) { return { ...this, nombre: n } } }),
         getId: () => fid, setSharing(a: string) { f.acceso = a }, getSharingAccess: () => f.acceso,
         getOwner: () => ({ getEmail: () => "admin@empresa.com" }), addViewer(e: string) { f.lectores.push(e) }, setTrashed(v: boolean) { f.papelera = v } }
       return (estado.archivos[fid] = f)
@@ -44,7 +46,8 @@ export function crearGas(codigo: string, email = "admin@empresa.com"): GasFalso 
     SpreadsheetApp: { openById: () => libro, getActiveSpreadsheet: () => null, create: () => libro, flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => estado.props[k] ?? null, setProperty: (k: string, v: string) => { estado.props[k] = v } }) },
     Session: { getActiveUser: () => ({ getEmail: () => estado.email }), getEffectiveUser: () => ({ getEmail: () => "admin@empresa.com" }) },
-    Utilities: { getUuid: () => "uuid-" + ++n, base64Decode: (s: string) => Buffer.from(s, "base64"), newBlob: (bytes: any, mime: string, nombre: string) => ({ bytes, mime, nombre }) },
+    Utilities: { getUuid: () => "uuid-" + ++n, base64Decode: (s: string) => Buffer.from(s, "base64"), newBlob: (bytes: any, mime: string, nombre: string) => ({ bytes, mime, nombre }),
+      zip: (blobs: any[], nombre: string) => ({ esZip: true, nombre, contenido: blobs.map(b => ({ nombre: b.nombre, bytes: b.bytes })) }) },
     ScriptApp: { getService: () => ({ getUrl: () => "https://script.google.com/a/macros/empresa.com/s/ABC/exec" }) },
     MailApp: { sendEmail: (m: any) => estado.correos.push(m), getRemainingDailyQuota: () => 1500 },
     UrlFetchApp: { fetchAll: (reqs: any[]) => { estado.fetch.push(...reqs); return reqs.map(() => ({ getResponseCode: () => 200, getContentText: () => "<a:Estado>Vigente</a:Estado>" })) } },

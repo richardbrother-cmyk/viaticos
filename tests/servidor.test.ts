@@ -292,6 +292,25 @@ describe("acciones", () => {
     como("usuario")
     expect(() => llamar("subir", { ruta: "x", nombre: "malo.exe", mime: "x", base64: "QQ==" })).toThrow(/no permitido/)
   })
+  it("ZIP de comprobantes: junta los archivos de la solicitud, con nombres ordenados, solo para quien puede verla", () => {
+    const subir = (nombre: string, contenido: string) => llamar("subir", { ruta: "REE-2026-1008/x", nombre, mime: "text/xml", base64: btoa(contenido) }).path
+    const xml = subir("factura taxi.xml", "<a/>"), pdf = subir("factura taxi.pdf", "PDF")
+    q({ table: "comprobantes_cfdi", op: "update", values: { archivo_url: xml, archivo_pdf_url: pdf }, filters: [eq("id", "cf-4")] })
+    const r = llamar("zipComprobantes", { solicitudId: "REE-2026-1008" })
+    expect(r).toMatchObject({ nombre: "comprobantes_REE-2026-1008.zip", archivos: 2 })
+    const bytes = Uint8Array.from(atob(r.url.split(",")[1]), ch => ch.charCodeAt(0))
+    const texto = new TextDecoder("latin1").decode(bytes)
+    expect(texto.startsWith("PK")).toBe(true)
+    expect(texto).toContain("01_Taxi_sin_factura_factura taxi.xml"); expect(texto).toContain("02_Taxi_sin_factura_factura taxi.pdf")
+    expect(texto).toContain("<a/>")
+    expect(store.rows("archivos").filter(f => f.ruta === "descargas/comprobantes_REE-2026-1008.zip")).toHaveLength(1)
+    llamar("zipComprobantes", { solicitudId: "REE-2026-1008" }) // repetirlo no acumula registros
+    expect(store.rows("archivos").filter(f => f.ruta === "descargas/comprobantes_REE-2026-1008.zip")).toHaveLength(1)
+    como("gerente"); expect(llamar("zipComprobantes", { solicitudId: "REE-2026-1008" }).archivos).toBe(2) // su gerente sí
+    como("colaborador"); expect(() => llamar("zipComprobantes", { solicitudId: "REE-2026-1008" })).toThrow(/no tienes permiso/)
+    como("usuario"); expect(() => llamar("zipComprobantes", { solicitudId: "ANT-2026-1001" })).toThrow(/no tiene archivos/)
+  })
+
   it("valida CFDI ante el SAT y descarta datos mal formados sin consultarlos", () => {
     const bueno = { uuid: "a1b2c3d4-0000-4000-8000-000000000001", rfcEmisor: "AAA010101AAA", rfcReceptor: "EMP010101AB1", total: 1240.5 }
     const enviados: any[] = []

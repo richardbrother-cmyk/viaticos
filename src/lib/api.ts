@@ -22,3 +22,7 @@ export const importarUsuarios = (filas: Record<string, string>[], aplicar: boole
 /** Carga de saldos iniciales de anticipos. Sin `aplicar` solo revisa el archivo. */
 export const importarSaldos = (filas: Record<string, string>[], aplicar: boolean) =>
   llamar<ResultadoImportacion>("importarSaldos", { filas, aplicar }, true)
+
+/** Junta en un ZIP todos los archivos de una solicitud y devuelve la dirección para descargarlo. */
+export const zipComprobantes = (solicitudId: string) =>
+  llamar<{ url: string; nombre: string; archivos: number }>("zipComprobantes", { solicitudId }, true)

@@ -109,6 +109,37 @@ export function datosDemo(): Record<string, Row[]> {
   }
 }
 
+// ── ZIP mínimo (sin compresión) para el modo demostración ────────────────────
+const TABLA_CRC = (() => { const t: number[] = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0 } return t })()
+const crc32 = (b: Uint8Array) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = TABLA_CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+const deBase64 = (s: string) => Uint8Array.from(atob(s), ch => ch.charCodeAt(0))
+const aBase64 = (b: Uint8Array) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s) }
+
+export function zipSinComprimir(archivos: { nombre: string; datos: Uint8Array }[]): Uint8Array {
+  const partes: Uint8Array[] = [], central: Uint8Array[] = []
+  let pos = 0
+  for (const a of archivos) {
+    const nombre = new TextEncoder().encode(a.nombre), crc = crc32(a.datos), n = a.datos.length
+    const local = new DataView(new ArrayBuffer(30))
+    local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true) // nombres en UTF-8
+    local.setUint32(14, crc, true); local.setUint32(18, n, true); local.setUint32(22, n, true); local.setUint16(26, nombre.length, true)
+    const cen = new DataView(new ArrayBuffer(46))
+    cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true); cen.setUint16(8, 0x0800, true)
+    cen.setUint32(16, crc, true); cen.setUint32(20, n, true); cen.setUint32(24, n, true); cen.setUint16(28, nombre.length, true); cen.setUint32(42, pos, true)
+    partes.push(new Uint8Array(local.buffer), nombre, a.datos)
+    central.push(new Uint8Array(cen.buffer), nombre)
+    pos += 30 + nombre.length + n
+  }
+  const tamCentral = central.reduce((x, p) => x + p.length, 0)
+  const fin = new DataView(new ArrayBuffer(22))
+  fin.setUint32(0, 0x06054b50, true); fin.setUint16(8, archivos.length, true); fin.setUint16(10, archivos.length, true)
+  fin.setUint32(12, tamCentral, true); fin.setUint32(16, pos, true)
+  const todo = [...partes, ...central, new Uint8Array(fin.buffer)]
+  const out = new Uint8Array(todo.reduce((x, p) => x + p.length, 0))
+  let o = 0; for (const p of todo) { out.set(p, o); o += p.length }
+  return out
+}
+
 export interface Correo { to: string; subject: string; text: string; html: string; ts: string }
 
 /** Plataforma simulada. `opciones` permite inyectar estado en las pruebas. */
@@ -130,11 +161,17 @@ export function plataformaDemo(o: {
       status: 200,
       text: "<s:Envelope><s:Body><ConsultaResponse><ConsultaResult><a:CodigoEstatus>S - Comprobante obtenido satisfactoriamente (simulado)</a:CodigoEstatus><a:Estado>Vigente</a:Estado></ConsultaResult></ConsultaResponse></s:Body></s:Envelope>",
     }))),
-    saveFile: f => { const ref = `demo:${Date.now().toString(36)}-${n++}`; archivos[ref] = { mime: f.mime, base64: f.base64, nombre: f.nombre }; return ref },
+    saveFile: f => { const ref = `demo:${Date.now().toString(36)}-${n++}-${Math.random().toString(36).slice(2, 7)}`; archivos[ref] = { mime: f.mime, base64: f.base64, nombre: f.nombre }; return ref },
     fileUrl: ref => {
       if (/^https:\/\//i.test(ref)) return ref
       const f = archivos[ref]
       return f ? `data:${f.mime};base64,${f.base64}` : null
+    },
+    zipFiles: (lista, nombreZip) => {
+      const zip = zipSinComprimir(lista.map(a => ({ nombre: a.nombre, datos: deBase64(archivos[a.ref]?.base64 || "") })))
+      const ref = `demo:zip-${Date.now().toString(36)}-${n++}`
+      archivos[ref] = { mime: "application/zip", base64: aBase64(zip), nombre: nombreZip }
+      return { ref, url: `data:application/zip;base64,${archivos[ref].base64}` }
     },
     removeFile: ref => { delete archivos[ref] },
     log: (...a) => console.error(...a),

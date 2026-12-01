@@ -1054,6 +1054,30 @@ var App = (() => {
     }
     return { urls: out };
   }
+  function zipComprobantes(c, a) {
+    exigir(c);
+    const id = String(a.solicitudId || "");
+    if (!c.puedoVerSolicitud(id)) throw new ErrorAccion("No encontramos esa solicitud o no tienes permiso para verla");
+    const registro = c.store.rows("archivos");
+    const usados = /* @__PURE__ */ new Set(), lista = [];
+    for (const cf of c.store.rows("comprobantes_cfdi").filter((x) => x.solicitud_id === id)) {
+      for (const ref of [cf.archivo_url, cf.archivo_xml_url, cf.archivo_pdf_url]) {
+        const reg = ref && registro.find((f) => f.id === ref);
+        if (!reg || usados.has(ref)) continue;
+        usados.add(ref);
+        const emisor = String(cf.emisor || "").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 30);
+        const original = String(reg.nombre || "archivo").replace(/[\\/:*?"<>|]/g, "_");
+        lista.push({ ref, nombre: `${String(lista.length + 1).padStart(2, "0")}_${emisor ? emisor + "_" : ""}${original}` });
+      }
+    }
+    if (!lista.length) throw new ErrorAccion("Esta solicitud no tiene archivos adjuntos");
+    const nombre = `comprobantes_${id.replace(/[^\w-]/g, "_")}.zip`;
+    const zip = c.p.zipFiles(lista, nombre, c.real?.correo || "");
+    const previos = registro.map((f, i) => f.ruta === `descargas/${nombre}` ? i : -1).filter((i) => i >= 0);
+    if (previos.length) c.store.remove("archivos", previos);
+    c.store.insert("archivos", [{ id: zip.ref, ruta: `descargas/${nombre}`, nombre, usuario_id: c.realId, created_at: c.p.now().toISOString() }]);
+    return { url: zip.url, nombre, archivos: lista.length };
+  }
   function borrarArchivos(c, a) {
     exigir(c);
     const registro = c.store.rows("archivos");
@@ -1169,6 +1193,7 @@ Enviado por ${c.yo.nombre}.`,
     subir,
     urlsDeArchivos,
     borrarArchivos,
+    zipComprobantes,
     avisar,
     validarSat,
     importarSaldos: (c, a) => {
@@ -1394,6 +1419,26 @@ Enviado por ${c.yo.nombre}.`,
           console.warn("No se pudo compartir el archivo", id, e);
         }
         return `https://drive.google.com/file/d/${id}/view`;
+      },
+      zipFiles: (archivos, nombreZip, email) => {
+        const blobs = archivos.map((a) => DriveApp.getFileById(a.ref.slice(6)).getBlob().setName(a.nombre));
+        const raiz = carpeta();
+        const it = raiz.getFoldersByName("descargas");
+        const destino = it.hasNext() ? it.next() : raiz.createFolder("descargas");
+        const viejos = destino.getFilesByName(nombreZip);
+        while (viejos.hasNext()) viejos.next().setTrashed(true);
+        const zip = destino.createFile(Utilities.zip(blobs, nombreZip));
+        if (props().getProperty("ARCHIVOS_COMPARTIR") !== "privado") {
+          try {
+            zip.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
+          } catch (e) {
+          }
+        }
+        try {
+          if (zip.getSharingAccess() === DriveApp.Access.PRIVATE && email && zip.getOwner().getEmail() !== email) zip.addViewer(email);
+        } catch (e) {
+        }
+        return { ref: "drive:" + zip.getId(), url: `https://drive.google.com/uc?export=download&id=${zip.getId()}` };
       },
       removeFile: (ref) => {
         if (ref.startsWith("drive:")) try {

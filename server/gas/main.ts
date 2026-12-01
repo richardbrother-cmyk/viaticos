@@ -69,6 +69,21 @@ function plataforma(): Platform {
       } catch (e) { console.warn("No se pudo compartir el archivo", id, e) }
       return `https://drive.google.com/file/d/${id}/view`
     },
+    zipFiles: (archivos, nombreZip, email) => {
+      const blobs = archivos.map(a => DriveApp.getFileById(a.ref.slice(6)).getBlob().setName(a.nombre))
+      const raiz = carpeta()
+      const it = raiz.getFoldersByName("descargas")
+      const destino = it.hasNext() ? it.next() : raiz.createFolder("descargas")
+      // Un solo ZIP por solicitud: el anterior con ese nombre se manda a la papelera
+      const viejos = destino.getFilesByName(nombreZip)
+      while (viejos.hasNext()) viejos.next().setTrashed(true)
+      const zip = destino.createFile(Utilities.zip(blobs, nombreZip))
+      if (props().getProperty("ARCHIVOS_COMPARTIR") !== "privado") {
+        try { zip.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW) } catch (e) { /* cuenta sin dominio */ }
+      }
+      try { if (zip.getSharingAccess() === DriveApp.Access.PRIVATE && email && zip.getOwner().getEmail() !== email) zip.addViewer(email) } catch (e) { /* sin permiso para compartir */ }
+      return { ref: "drive:" + zip.getId(), url: `https://drive.google.com/uc?export=download&id=${zip.getId()}` }
+    },
     removeFile: ref => { if (ref.startsWith("drive:")) try { DriveApp.getFileById(ref.slice(6)).setTrashed(true) } catch (e) { /* ya no existe */ } },
     log: (...a: any[]) => console.error(...a),
   }

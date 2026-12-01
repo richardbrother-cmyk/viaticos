@@ -1,6 +1,7 @@
 "use client"
 
 import { ArchivoLink } from "@/components/ui/ArchivoLink"
+import { ZipComprobantes } from "@/components/ui/ZipComprobantes"
 import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
@@ -207,6 +208,7 @@ export default function ContadorPolizasPage() {
                             Comprobantes · {archivos.length}
                           </div>
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            {archivos.length > 1 && p.folio && <ZipComprobantes solicitudId={p.folio} className="btn sm primary" etiqueta="Todos (.zip)"/>}
                             {archivos.map((a: any, i: number) => (
                               <ArchivoLink key={i} archivo={a.url} style={{ fontSize: 11 }} title={a.emisor || a.nombre || `Archivo ${i + 1}`}>
                                 <Download size={14} strokeWidth={2}/> {a.emisor || a.nombre || `Archivo ${i + 1}`}

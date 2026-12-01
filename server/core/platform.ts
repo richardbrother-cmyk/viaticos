@@ -32,5 +32,10 @@ export interface Platform {
   /** URL para abrir un archivo guardado, dando acceso al correo indicado si hace falta. */
   fileUrl(ref: string, email: string): string | null
   removeFile(ref: string): void
+  /**
+   * Junta varios archivos guardados en un solo ZIP y devuelve su referencia y la dirección
+   * para descargarlo. Sustituye al ZIP anterior con el mismo nombre.
+   */
+  zipFiles(archivos: { ref: string; nombre: string }[], nombreZip: string, email: string): { ref: string; url: string }
   log(...a: any[]): void
 }

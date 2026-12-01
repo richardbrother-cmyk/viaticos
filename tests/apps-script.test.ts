@@ -78,6 +78,20 @@ describe("servidor compilado dentro de un Apps Script simulado", () => {
     expect(url.data.urls[sub.data.path]).toBe(`https://drive.google.com/file/d/${archivo.id}/view`)
     expect(ajena.data.urls["drive:id-de-otro-archivo"]).toBeNull()
 
+    // ZIP con todos los archivos de la solicitud: se crea en Drive y se entrega un enlace de descarga
+    g.api([{ fn: "q", args: { table: "solicitudes", op: "insert", values: { id: "REE-2026-0002", tipo: "reembolso", concepto: "Taxi", usuario_id: luis, monto: 100, status: "solicitado" } } }])
+    const [sub2] = g.api([{ fn: "subir", args: { ruta: "REE-2026-0002/2.pdf", nombre: "ticket.pdf", mime: "application/pdf", base64: Buffer.from("PDF").toString("base64") } }])
+    g.api([{ fn: "q", args: { table: "comprobantes_cfdi", op: "insert", values: [
+      { solicitud_id: "REE-2026-0002", uuid: "U-1", emisor: "Taxis Unidos", total: 60, cuenta: "x", archivo_url: sub.data.path },
+      { solicitud_id: "REE-2026-0002", uuid: "U-2", emisor: "Caseta", total: 40, cuenta: "x", archivo_url: sub2.data.path } ] } }])
+    const [zip, zip2] = g.api([{ fn: "zipComprobantes", args: { solicitudId: "REE-2026-0002" } }, { fn: "zipComprobantes", args: { solicitudId: "REE-2026-0002" } }])
+    expect(zip.data).toMatchObject({ nombre: "comprobantes_REE-2026-0002.zip", archivos: 2 })
+    expect(zip.data.url).toMatch(/^https:\/\/drive\.google\.com\/uc\?export=download&id=f\d+$/)
+    const zips: any[] = Object.values(g.estado.archivos).filter((f: any) => f.blob.esZip)
+    expect(zips.map(z => [z.carpeta, z.papelera])).toEqual([["carpeta-1/descargas", true], ["carpeta-1/descargas", false]]) // el anterior va a la papelera
+    expect(zips[1].blob.contenido.map((x: any) => [x.nombre, x.bytes.toString()])).toEqual([["01_Taxis_Unidos_factura.xml", "<x/>"], ["02_Caseta_ticket.pdf", "PDF"]])
+    expect(zip2.data.url).toContain(zips[1].id)
+
     const [sat] = g.api([{ fn: "validarSat", args: { cfdis: [{ uuid: "9F8E7D6C-1111-4222-8333-444455556666", rfcEmisor: "HSA010101AB1", rfcReceptor: "EMP010101AB1", total: 3480 }] } }])
     expect(sat.data.resultados[0]).toMatchObject({ estado: "Vigente", vigente: true, metodo: "sat-soap" })
     expect(g.estado.fetch[0]).toMatchObject({ method: "post", muteHttpExceptions: true, headers: { SOAPAction: "http://tempuri.org/IConsultaCFDIService/Consulta" } })

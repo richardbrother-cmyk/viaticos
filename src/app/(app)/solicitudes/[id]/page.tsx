@@ -12,6 +12,7 @@ import { Timeline } from "@/components/ui/Timeline"
 import { SkeletonPage } from "@/components/ui/Skeleton"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { useUsuario } from "@/lib/UsuarioContext"
+import { ZipComprobantes } from "@/components/ui/ZipComprobantes"
 
 interface Datos { s: any; perfil: any; bitacora: any[]; descargas: Map<string, string> }
 
@@ -124,12 +125,15 @@ export default function DetallePage() {
       {/* Comprobantes */}
       {s.cfdi && s.cfdi.length > 0 && (
         <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-          <div className="form-section-head" style={{ padding: "18px 20px 0", marginBottom: 10 }}>
-            <div className="card-title">{s.cfdi.length === 1 ? "1 comprobante" : `${s.cfdi.length} comprobantes`}</div>
-            <div className="form-section-desc">
-              {fmtMXN((s.cfdi as any[]).reduce((a, c) => a + (parseFloat(c.total) || 0), 0))} en total
-              {archivos.length > 0 && `, ${archivos.length} con archivo adjunto`}
+          <div className="form-section-head" style={{ padding: "18px 20px 0", marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+            <div>
+              <div className="card-title">{s.cfdi.length === 1 ? "1 comprobante" : `${s.cfdi.length} comprobantes`}</div>
+              <div className="form-section-desc">
+                {fmtMXN((s.cfdi as any[]).reduce((a, c) => a + (parseFloat(c.total) || 0), 0))} en total
+                {archivos.length > 0 && `, ${archivos.length} con archivo adjunto`}
+              </div>
             </div>
+            {archivos.length > 1 && <ZipComprobantes solicitudId={id}/>}
           </div>
           <table className="t cards">
             <thead>

@@ -145,6 +145,33 @@ function urlsDeArchivos(c: Ctx, a: { refs: string[] }) {
   return { urls: out }
 }
 
+/** Todos los archivos de una solicitud en un solo ZIP, para quien puede verla. */
+function zipComprobantes(c: Ctx, a: { solicitudId: string }) {
+  exigir(c)
+  const id = String(a.solicitudId || "")
+  if (!c.puedoVerSolicitud(id)) throw new ErrorAccion("No encontramos esa solicitud o no tienes permiso para verla")
+  const registro = c.store.rows("archivos")
+  const usados = new Set<string>(), lista: { ref: string; nombre: string }[] = []
+  for (const cf of c.store.rows("comprobantes_cfdi").filter(x => x.solicitud_id === id)) {
+    for (const ref of [cf.archivo_url, cf.archivo_xml_url, cf.archivo_pdf_url]) {
+      const reg = ref && registro.find(f => f.id === ref) // solo archivos que subió la app
+      if (!reg || usados.has(ref)) continue
+      usados.add(ref)
+      const emisor = String(cf.emisor || "").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 30)
+      const original = String(reg.nombre || "archivo").replace(/[\\/:*?"<>|]/g, "_")
+      lista.push({ ref, nombre: `${String(lista.length + 1).padStart(2, "0")}_${emisor ? emisor + "_" : ""}${original}` })
+    }
+  }
+  if (!lista.length) throw new ErrorAccion("Esta solicitud no tiene archivos adjuntos")
+  const nombre = `comprobantes_${id.replace(/[^\w-]/g, "_")}.zip`
+  const zip = c.p.zipFiles(lista, nombre, c.real?.correo || "")
+  // Se registra como archivo de la app para poder reemplazarlo o abrirlo después
+  const previos = registro.map((f, i) => (f.ruta === `descargas/${nombre}` ? i : -1)).filter(i => i >= 0)
+  if (previos.length) c.store.remove("archivos", previos)
+  c.store.insert("archivos", [{ id: zip.ref, ruta: `descargas/${nombre}`, nombre, usuario_id: c.realId, created_at: c.p.now().toISOString() }])
+  return { url: zip.url, nombre, archivos: lista.length }
+}
+
 function borrarArchivos(c: Ctx, a: { refs: string[] }) {
   exigir(c)
   const registro = c.store.rows("archivos")
@@ -257,7 +284,7 @@ export interface Peticion { fn: string; args?: any; como?: string | null }
 export interface Respuesta { data?: any; error?: string }
 
 const ACCIONES: Record<string, (c: Ctx, a: any) => any> = {
-  boot, adminUsuarios, preferenciaCorreo, subir, urlsDeArchivos, borrarArchivos, avisar, validarSat,
+  boot, adminUsuarios, preferenciaCorreo, subir, urlsDeArchivos, borrarArchivos, zipComprobantes, avisar, validarSat,
   importarSaldos: (c, a) => { try { return importarSaldos(c, a) } catch (e: any) { throw new ErrorAccion(e?.message || String(e)) } },
   importarUsuarios: (c, a) => { try { return importarUsuarios(c, a) } catch (e: any) { throw new ErrorAccion(e?.message || String(e)) } },
 }
