@@ -1,6 +1,10 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
+import { Upload } from "lucide-react"
+import { useUsuario } from "@/lib/UsuarioContext"
+import { CargaSaldosIniciales } from "@/components/SaldosIniciales"
+import { Toast } from "@/components/ui/Toast"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
 import { SegmentedNav, TESORERIA_TABS } from "@/components/ui/SegmentedNav"
@@ -11,8 +15,11 @@ import { SkeletonList } from "@/components/ui/Skeleton"
 export default function TesoreriaDeudoresPage() {
   const [deudores, setDeudores] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [cargando, setCargando] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
+  const yo = useUsuario()
 
-  useEffect(() => {
+  const load = useCallback(() => {
     const sb = createClient()
     // Get all anticipos with pending balance
     sb.from("solicitudes")
@@ -38,6 +45,7 @@ export default function TesoreriaDeudoresPage() {
         setLoading(false)
       })
   }, [])
+  useEffect(() => { load() }, [load])
 
   const totalGeneral = deudores.reduce((a, d) => a + d.total, 0)
 
@@ -50,8 +58,19 @@ export default function TesoreriaDeudoresPage() {
             {loading ? "Empleados con saldo de anticipo pendiente" : <>Saldo pendiente total: <strong style={{ color: "var(--warn)" }}>{fmtMXN(totalGeneral)}</strong></>}
           </div>
         </div>
-        <SegmentedNav items={TESORERIA_TABS} ariaLabel="Vistas de tesorería"/>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          {yo.rol === "admin" && (
+            <button className="btn" onClick={() => setCargando(true)} title="Anticipos entregados antes de usar el sistema">
+              <Upload size={15} strokeWidth={2}/> Saldos iniciales
+            </button>
+          )}
+          <SegmentedNav items={TESORERIA_TABS} ariaLabel="Vistas de tesorería"/>
+        </div>
       </div>
+
+      <Toast message={toast}/>
+      <CargaSaldosIniciales open={cargando} onClose={() => setCargando(false)}
+        onListo={r => { setCargando(false); setToast(`✓ ${r.nuevos} ${r.nuevos === 1 ? "saldo inicial cargado" : "saldos iniciales cargados"}`); setTimeout(() => setToast(null), 5000); load() }}/>
 
       {loading ? (
         <SkeletonList rows={4}/>

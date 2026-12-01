@@ -20,6 +20,7 @@ export function generarPolizas(
 
   const filtered = solicitudes.filter(s => {
     if (s.tipo === "anticipo") {
+      if (s.saldoInicial) return false // su salida de banco se contabilizó en el sistema anterior
       if (s.status !== "liberado") return false
     } else if (s.tipo === "comprobacion" || s.tipo === "reembolso") {
       if (s.status === "rechazado" || s.status === "solicitado") return false

@@ -97,6 +97,8 @@ var App = (() => {
         centro_id: "s",
         division: "s",
         capturado_por: "s",
+        origen: "s",
+        anticipo_ref_externo: "s",
         fecha: "s",
         created_at: "s"
       },
@@ -811,6 +813,111 @@ var App = (() => {
     c.invalidar("usuarios");
     return { ok: true, aplicado: true, ...base, errores: [] };
   }
+  var ORIGEN_SALDO_INICIAL = "saldo_inicial";
+  function aNumero(v) {
+    const s = txt(v).replace(/[$\s]/g, "").replace(/,(?=\d{3}(\D|$))/g, "");
+    return /^\d+(\.\d{1,2})?$/.test(s) ? parseFloat(s) : NaN;
+  }
+  function aFecha(v) {
+    const s = txt(v);
+    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/), y = 0, mes = 0, d = 0;
+    if (m) {
+      y = +m[1];
+      mes = +m[2];
+      d = +m[3];
+    } else if (m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/)) {
+      d = +m[1];
+      mes = +m[2];
+      y = +m[3];
+    } else return null;
+    const f = new Date(Date.UTC(y, mes - 1, d, 18));
+    return f.getUTCFullYear() === y && f.getUTCMonth() === mes - 1 && f.getUTCDate() === d ? f.toISOString() : null;
+  }
+  function importarSaldos(c, a) {
+    if (!c.yo) throw new Error("Sesi\xF3n no v\xE1lida");
+    if (c.rol !== "admin") throw new Error("Solo administraci\xF3n puede cargar saldos iniciales");
+    const filas = Array.isArray(a.filas) ? a.filas : [];
+    if (!filas.length) throw new Error("El archivo no trae filas de saldos");
+    if (filas.length > MAX_FILAS) throw new Error(`El archivo trae ${filas.length} filas; el m\xE1ximo por carga es ${MAX_FILAS}`);
+    const usuarios = c.store.rows("usuarios"), solicitudes = c.store.rows("solicitudes");
+    const yaCargados = solicitudes.filter((s) => s.origen === ORIGEN_SALDO_INICIAL);
+    const errores = [];
+    const err = (i, mensaje) => errores.push({ fila: i + 2, mensaje });
+    const ahora = c.p.now();
+    const anio = ahora.getFullYear();
+    let consecutivo = yaCargados.reduce((mx, s) => Math.max(mx, parseInt(String(s.id).split("-").pop() || "0", 10) || 0), 0);
+    const clave = (uid, ref, fecha, saldo) => ref ? `${uid}|ref|${ref.toLowerCase()}` : `${uid}|${fecha.slice(0, 10)}|${saldo}`;
+    const vistos = new Set(yaCargados.map((s) => clave(s.usuario_id, txt(s.anticipo_ref_externo), txt(s.fecha), Number(s.monto))));
+    const nuevas = [];
+    filas.forEach((f, i) => {
+      const numero = txt(f.numero_empleado);
+      const u = numero ? usuarios.find((x) => txt(x.numero_empleado) === numero) : void 0;
+      if (!numero) err(i, "Falta el n\xFAmero de empleado");
+      else if (!u) err(i, `No existe un usuario con el n\xFAmero de empleado ${numero}`);
+      else if (u.activo === false) err(i, `El usuario ${numero} est\xE1 desactivado`);
+      const saldo = aNumero(f.saldo_pendiente);
+      if (!txt(f.saldo_pendiente)) err(i, "Falta el saldo pendiente");
+      else if (!Number.isFinite(saldo) || saldo <= 0) err(i, `El saldo "${txt(f.saldo_pendiente)}" no es un importe v\xE1lido mayor a cero`);
+      const fecha = txt(f.fecha) ? aFecha(f.fecha) : ahora.toISOString();
+      if (!fecha) err(i, `La fecha "${txt(f.fecha)}" no es v\xE1lida. Usa AAAA-MM-DD o DD/MM/AAAA`);
+      else if (new Date(fecha).getTime() > ahora.getTime() + 864e5) err(i, "La fecha no puede ser futura");
+      const ref = txt(f.referencia).slice(0, 80);
+      if (!u || !fecha || !Number.isFinite(saldo) || saldo <= 0) return;
+      const k = clave(u.id, ref, fecha, saldo);
+      if (vistos.has(k)) {
+        err(i, ref ? `El saldo con referencia "${ref}" de ${numero} ya est\xE1 cargado o viene repetido` : `Ya hay un saldo inicial de ${numero} con esa fecha e importe (o viene repetido). Si son dos anticipos distintos, dist\xEDnguelos con la columna referencia`);
+        return;
+      }
+      vistos.add(k);
+      const concepto = txt(f.concepto).slice(0, 200) || "Saldo inicial de anticipo";
+      nuevas.push({
+        id: `SI-${anio}-${String(++consecutivo).padStart(4, "0")}`,
+        tipo: "anticipo",
+        concepto,
+        usuario_id: u.id,
+        monto: saldo,
+        status: "liberado",
+        saldo_pendiente: saldo,
+        comprobantes: 0,
+        centro_id: u.centro_id ?? null,
+        fecha,
+        created_at: ahora.toISOString(),
+        capturado_por: c.realId,
+        origen: ORIGEN_SALDO_INICIAL,
+        anticipo_ref_externo: ref || null,
+        notas: `SALDO_INICIAL${ref ? " \xB7 Ref: " + ref : ""}`
+      });
+    });
+    const base = { total: filas.length, nuevos: nuevas.length, actualizados: 0 };
+    errores.sort((x, y) => x.fila - y.fila);
+    if (errores.length || !a.aplicar) return { ok: !errores.length, aplicado: false, ...base, errores: errores.slice(0, 200) };
+    c.store.insert("solicitudes", nuevas);
+    c.store.insert("bitacora", nuevas.map((s) => ({
+      id: c.p.uuid(),
+      solicitud_id: s.id,
+      accion: "liberado",
+      usuario_id: c.realId,
+      ts: ahora.toISOString(),
+      detalle: `Saldo inicial cargado por ${c.real.nombre}${s.anticipo_ref_externo ? " \xB7 Ref: " + s.anticipo_ref_externo : ""}`
+    })));
+    c.store.insert("notificaciones", nuevas.map((s) => {
+      const u = usuarios.find((x) => x.id === s.usuario_id);
+      const delegado = !u.correo && u.administrado_por;
+      return {
+        id: c.p.uuid(),
+        usuario_id: delegado ? u.administrado_por : u.id,
+        tipo: "liberacion",
+        leida: false,
+        titulo: `${delegado ? u.nombre + ": " : ""}Tienes un saldo de anticipo por comprobar`,
+        cuerpo: `Se registr\xF3 un saldo de ${s.monto.toLocaleString("es-MX", { style: "currency", currency: "MXN" })} \xB7 ${s.concepto}. Sube tu comprobaci\xF3n.`,
+        solicitud_id: s.id,
+        ref_id: s.id,
+        created_at: ahora.toISOString()
+      };
+    }));
+    c.invalidar("solicitudes");
+    return { ok: true, aplicado: true, ...base, errores: [] };
+  }
 
   // server/core/actions.ts
   var ROLES2 = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"];
@@ -1064,6 +1171,13 @@ Enviado por ${c.yo.nombre}.`,
     borrarArchivos,
     avisar,
     validarSat,
+    importarSaldos: (c, a) => {
+      try {
+        return importarSaldos(c, a);
+      } catch (e) {
+        throw new ErrorAccion(e?.message || String(e));
+      }
+    },
     importarUsuarios: (c, a) => {
       try {
         return importarUsuarios(c, a);
@@ -1073,7 +1187,7 @@ Enviado por ${c.yo.nombre}.`,
     }
   };
   function soloLectura(reqs) {
-    return reqs.every((r) => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat" || r.fn === "importarUsuarios" && !r.args?.aplicar || r.fn === "q" && r.args?.op === "select");
+    return reqs.every((r) => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat" || (r.fn === "importarUsuarios" || r.fn === "importarSaldos") && !r.args?.aplicar || r.fn === "q" && r.args?.op === "select");
   }
   function despachar(p, reqs) {
     let c;

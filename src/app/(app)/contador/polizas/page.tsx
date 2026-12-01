@@ -38,6 +38,7 @@ export default function ContadorPolizasPage() {
           status: s.status, saldoPendiente: parseFloat(s.saldo_pendiente) || 0,
           anticipoRef: s.anticipo_ref, notas: s.notas,
           esCierre: !!(s.notas && s.notas.includes("CIERRE_DEPOSITO")),
+          saldoInicial: s.origen === "saldo_inicial",
           cfdi: (s.cfdi || []).map((c: any) => ({
             uuid: c.uuid, emisor: c.emisor, concepto: c.concepto,
             total: parseFloat(c.total) || 0, cuenta: c.cuenta,

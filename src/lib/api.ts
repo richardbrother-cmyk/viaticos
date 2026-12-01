@@ -18,3 +18,7 @@ export interface ResultadoImportacion {
 /** Carga masiva de usuarios. Sin `aplicar` solo revisa el archivo y dice qué pasaría. */
 export const importarUsuarios = (filas: Record<string, string>[], aplicar: boolean) =>
   llamar<ResultadoImportacion>("importarUsuarios", { filas, aplicar }, true)
+
+/** Carga de saldos iniciales de anticipos. Sin `aplicar` solo revisa el archivo. */
+export const importarSaldos = (filas: Record<string, string>[], aplicar: boolean) =>
+  llamar<ResultadoImportacion>("importarSaldos", { filas, aplicar }, true)

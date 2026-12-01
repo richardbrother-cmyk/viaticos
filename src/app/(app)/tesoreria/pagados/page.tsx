@@ -36,7 +36,7 @@ export default function TesoreriaPagadosPage() {
     const sb = createClient()
     Promise.all([
       sb.from("solicitudes")
-        .select("id, tipo, concepto, monto, fecha, status, usuario_id, anticipo_ref")
+        .select("id, tipo, concepto, monto, fecha, status, usuario_id, anticipo_ref, origen")
         .in("status", ["liberado","comprobado","parcial"])
         .order("fecha", { ascending: false }),
       sb.from("usuarios").select("id, nombre, iniciales, numero_empleado"),
@@ -52,7 +52,8 @@ export default function TesoreriaPagadosPage() {
         if (x.accion === "autorizado") autorizo[x.solicitud_id] = nombre
         else if (String(x.detalle||"").startsWith("Liberado por tesorería")) liberacion[x.solicitud_id] = { ts: x.ts, quien: nombre }
       })
-      setFilas((s.data||[]).map((x:any): Fila => ({
+      // Los saldos iniciales no los pagó tesorería desde aquí: no cuentan como liberaciones
+      setFilas((s.data||[]).filter((x:any) => x.origen !== "saldo_inicial").map((x:any): Fila => ({
         folio: x.id, tipo: x.tipo, anticipoRef: x.anticipo_ref || null, status: x.status,
         solicitante: usr[x.usuario_id]?.nombre || "—", iniciales: usr[x.usuario_id]?.iniciales || "",
         numeroEmpleado: usr[x.usuario_id]?.numero_empleado || "",

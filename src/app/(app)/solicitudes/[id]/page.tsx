@@ -77,6 +77,9 @@ export default function DetallePage() {
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
             <TipoBadge tipo={s.tipo} />
             <StatusBadge status={s.status} />
+            {s.origen === "saldo_inicial" && (
+              <span className="badge autorizado" title="Anticipo entregado antes de usar el sistema">Saldo inicial</span>
+            )}
             {s.notas?.includes("CIERRE_DEPOSITO") && (
               <span className="badge autorizado"><Landmark size={11} strokeWidth={2}/> Cierre</span>
             )}

@@ -154,3 +154,100 @@ export function importarUsuarios(c: Ctx, a: { filas: Row[]; aplicar?: boolean })
   c.invalidar("usuarios")
   return { ok: true, aplicado: true, ...base, errores: [] }
 }
+
+// ── Saldos iniciales ─────────────────────────────────────────────────────────
+// Anticipos que ya se habían entregado antes de usar el sistema. Se cargan como
+// anticipos ya liberados, con el saldo pendiente, para que la persona los compruebe
+// aquí. No pasan por autorización ni generan póliza de dispersión (ese registro
+// contable ya existe en el sistema anterior).
+
+export const COLUMNAS_SALDOS = ["numero_empleado", "saldo_pendiente", "fecha", "concepto", "referencia"] as const
+export const ORIGEN_SALDO_INICIAL = "saldo_inicial"
+
+function aNumero(v: any): number {
+  const s = txt(v).replace(/[$\s]/g, "").replace(/,(?=\d{3}(\D|$))/g, "")
+  return /^\d+(\.\d{1,2})?$/.test(s) ? parseFloat(s) : NaN
+}
+/** Acepta AAAA-MM-DD o DD/MM/AAAA (como lo escribe Excel en español). Devuelve ISO o null. */
+function aFecha(v: any): string | null {
+  const s = txt(v)
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/), y = 0, mes = 0, d = 0
+  if (m) { y = +m[1]; mes = +m[2]; d = +m[3] }
+  else if ((m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/))) { d = +m[1]; mes = +m[2]; y = +m[3] }
+  else return null
+  const f = new Date(Date.UTC(y, mes - 1, d, 18)) // mediodía en México: el día no cambia por la zona horaria
+  return f.getUTCFullYear() === y && f.getUTCMonth() === mes - 1 && f.getUTCDate() === d ? f.toISOString() : null
+}
+
+export function importarSaldos(c: Ctx, a: { filas: Row[]; aplicar?: boolean }): ResultadoImportacion {
+  if (!c.yo) throw new Error("Sesión no válida")
+  if (c.rol !== "admin") throw new Error("Solo administración puede cargar saldos iniciales")
+  const filas = Array.isArray(a.filas) ? a.filas : []
+  if (!filas.length) throw new Error("El archivo no trae filas de saldos")
+  if (filas.length > MAX_FILAS) throw new Error(`El archivo trae ${filas.length} filas; el máximo por carga es ${MAX_FILAS}`)
+
+  const usuarios = c.store.rows("usuarios"), solicitudes = c.store.rows("solicitudes")
+  const yaCargados = solicitudes.filter(s => s.origen === ORIGEN_SALDO_INICIAL)
+  const errores: ResultadoImportacion["errores"] = []
+  const err = (i: number, mensaje: string) => errores.push({ fila: i + 2, mensaje })
+  const ahora = c.p.now()
+  const anio = ahora.getFullYear()
+  let consecutivo = yaCargados.reduce((mx, s) => Math.max(mx, parseInt(String(s.id).split("-").pop() || "0", 10) || 0), 0)
+  const clave = (uid: string, ref: string, fecha: string, saldo: number) => ref ? `${uid}|ref|${ref.toLowerCase()}` : `${uid}|${fecha.slice(0, 10)}|${saldo}`
+  const vistos = new Set(yaCargados.map(s => clave(s.usuario_id, txt(s.anticipo_ref_externo), txt(s.fecha), Number(s.monto))))
+
+  const nuevas: Row[] = []
+  filas.forEach((f, i) => {
+    const numero = txt(f.numero_empleado)
+    const u = numero ? usuarios.find(x => txt(x.numero_empleado) === numero) : undefined
+    if (!numero) err(i, "Falta el número de empleado")
+    else if (!u) err(i, `No existe un usuario con el número de empleado ${numero}`)
+    else if (u.activo === false) err(i, `El usuario ${numero} está desactivado`)
+
+    const saldo = aNumero(f.saldo_pendiente)
+    if (!txt(f.saldo_pendiente)) err(i, "Falta el saldo pendiente")
+    else if (!Number.isFinite(saldo) || saldo <= 0) err(i, `El saldo "${txt(f.saldo_pendiente)}" no es un importe válido mayor a cero`)
+
+    const fecha = txt(f.fecha) ? aFecha(f.fecha) : ahora.toISOString()
+    if (!fecha) err(i, `La fecha "${txt(f.fecha)}" no es válida. Usa AAAA-MM-DD o DD/MM/AAAA`)
+    else if (new Date(fecha).getTime() > ahora.getTime() + 86400000) err(i, "La fecha no puede ser futura")
+
+    const ref = txt(f.referencia).slice(0, 80)
+    if (!u || !fecha || !Number.isFinite(saldo) || saldo <= 0) return
+    const k = clave(u.id, ref, fecha, saldo)
+    if (vistos.has(k)) { err(i, ref ? `El saldo con referencia "${ref}" de ${numero} ya está cargado o viene repetido` : `Ya hay un saldo inicial de ${numero} con esa fecha e importe (o viene repetido). Si son dos anticipos distintos, distínguelos con la columna referencia`); return }
+    vistos.add(k)
+
+    const concepto = txt(f.concepto).slice(0, 200) || "Saldo inicial de anticipo"
+    nuevas.push({
+      id: `SI-${anio}-${String(++consecutivo).padStart(4, "0")}`, tipo: "anticipo", concepto, usuario_id: u.id,
+      monto: saldo, status: "liberado", saldo_pendiente: saldo, comprobantes: 0, centro_id: u.centro_id ?? null,
+      fecha, created_at: ahora.toISOString(), capturado_por: c.realId, origen: ORIGEN_SALDO_INICIAL,
+      anticipo_ref_externo: ref || null, notas: `SALDO_INICIAL${ref ? " · Ref: " + ref : ""}`,
+    })
+  })
+
+  const base = { total: filas.length, nuevos: nuevas.length, actualizados: 0 }
+  errores.sort((x, y) => x.fila - y.fila)
+  if (errores.length || !a.aplicar) return { ok: !errores.length, aplicado: false, ...base, errores: errores.slice(0, 200) }
+
+  c.store.insert("solicitudes", nuevas)
+  c.store.insert("bitacora", nuevas.map(s => ({
+    id: c.p.uuid(), solicitud_id: s.id, accion: "liberado", usuario_id: c.realId, ts: ahora.toISOString(),
+    detalle: `Saldo inicial cargado por ${c.real!.nombre}${s.anticipo_ref_externo ? " · Ref: " + s.anticipo_ref_externo : ""}`,
+  })))
+  // Aviso dentro de la app (sin correo, para no mandar decenas de mensajes de golpe).
+  // A quien no tiene correo le llega a quien administra sus viáticos.
+  c.store.insert("notificaciones", nuevas.map(s => {
+    const u = usuarios.find(x => x.id === s.usuario_id) as Row
+    const delegado = !u.correo && u.administrado_por
+    return {
+      id: c.p.uuid(), usuario_id: delegado ? u.administrado_por : u.id, tipo: "liberacion", leida: false,
+      titulo: `${delegado ? u.nombre + ": " : ""}Tienes un saldo de anticipo por comprobar`,
+      cuerpo: `Se registró un saldo de ${s.monto.toLocaleString("es-MX", { style: "currency", currency: "MXN" })} · ${s.concepto}. Sube tu comprobación.`,
+      solicitud_id: s.id, ref_id: s.id, created_at: ahora.toISOString(),
+    }
+  }))
+  c.invalidar("solicitudes")
+  return { ok: true, aplicado: true, ...base, errores: [] }
+}

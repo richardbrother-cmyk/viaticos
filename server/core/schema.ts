@@ -55,7 +55,7 @@ export const SCHEMA: Record<string, TableDef> = {
     pk: "id",
     cols: {
       id: "s", tipo: "s", concepto: "s", usuario_id: "s", monto: "n", status: "s", saldo_pendiente: "n",
-      anticipo_ref: "s", motivo_rechazo: "s", notas: "s", comprobantes: "n", centro_id: "s", division: "s", capturado_por: "s",
+      anticipo_ref: "s", motivo_rechazo: "s", notas: "s", comprobantes: "n", centro_id: "s", division: "s", capturado_por: "s", origen: "s", anticipo_ref_externo: "s",
       fecha: "s", created_at: "s",
     },
     defaults: { saldo_pendiente: 0, comprobantes: 0, fecha: "now", created_at: "now" },

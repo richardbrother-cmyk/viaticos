@@ -93,6 +93,15 @@ En Administración → Usuarios:
 - Primero se revisa el archivo completo y se muestran los problemas con su número de fila. Si hay uno solo, no se guarda nada.
 - En Excel hay que guardar como "CSV UTF-8 (delimitado por comas)" y dar formato de Texto a las columnas de número de empleado y CLABE.
 
+## Saldos iniciales
+
+Para arrancar con los anticipos que ya se habían entregado antes de usar el sistema. En Tesorería → Deudores, el rol admin tiene el botón **Saldos iniciales**, que carga un CSV con una fila por anticipo pendiente: número de empleado, saldo por comprobar, fecha, concepto y referencia (layout en `plantillas/layout_saldos_iniciales.csv`).
+
+- Cada fila queda como un anticipo **ya liberado**, con folio `SI-año-consecutivo` y su saldo pendiente. La persona lo ve en Comprobaciones y lo comprueba como cualquier otro.
+- No pasa por autorización, no aparece en el reporte de liberaciones y **no genera póliza de dispersión**, porque esa salida de banco ya está contabilizada en el sistema anterior. Sus comprobaciones sí generan la póliza de gasto.
+- Cuenta para la regla del anticipo sin comprobar: quien tenga un saldo inicial no puede pedir otro anticipo hasta tener su comprobación en proceso.
+- El mismo saldo no se carga dos veces: se compara la referencia o, si no hay, empleado, fecha e importe.
+
 ## Reporte de liberaciones (tesorería)
 
 En Tesorería → Pagados se elige un rango de fechas (por fecha de liberación del pago) y el botón **Reporte PDF** genera el reporte de lo que muestra la tabla: número de solicitud, tipo, solicitante con su número de empleado, fecha de liberación, quién autorizó, concepto y monto, con el total al final. El PDF se guarda en la carpeta de comprobantes de Drive, dentro de `reportes`, y se abre en una pestaña nueva. La fecha de liberación y quién autorizó salen de la bitácora.

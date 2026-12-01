@@ -74,6 +74,8 @@ export interface Solicitud {
   motivoRechazo?: string | null
   notas?: string | null
   esCierre?: boolean
+  /** Anticipo entregado antes de usar el sistema: su dispersión ya está contabilizada fuera */
+  saldoInicial?: boolean
   comprobantes?: number
   centroId?: string | null
   cfdi?: CfdItem[]

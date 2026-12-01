@@ -26,4 +26,12 @@ describe("pólizas: cuenta del deudor", () => {
     const l = generarPolizas([sol({ id: "ANT-2", tipo: "anticipo", usuario: "uuid-largo-2", monto: 500, status: "liberado" })] as any, usuarios, centros, [], filtros)
     expect(l[0].cuenta).toBe("SIN-NUMERO")
   })
+  it("un saldo inicial no genera póliza de dispersión, pero su comprobación sí genera la de gasto", () => {
+    const l = generarPolizas([
+      sol({ id: "SI-2026-0001", tipo: "anticipo", usuario: "uuid-largo-1", monto: 1000, status: "liberado", saldoInicial: true }),
+      sol({ id: "CMP-1", tipo: "comprobacion", usuario: "uuid-largo-1", monto: 400, status: "liberado", anticipoRef: "SI-2026-0001",
+        cfdi: [{ uuid: "U1", emisor: "Hotel", concepto: "Hospedaje", total: 400, cuenta: "6121000002" }] }),
+    ] as any, usuarios, centros, [{ cuenta: "6121000002", nombre: "Hospedaje", grupo: "Viáticos", activo: true }], filtros)
+    expect(l.map(x => [x.folio, x.cuenta, x.debe, x.haber])).toEqual([["CMP-1", "6121000002", 400, 0], ["CMP-1", "6000000", 0, 400]])
+  })
 })

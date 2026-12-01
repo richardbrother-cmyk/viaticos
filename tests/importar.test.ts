@@ -81,6 +81,68 @@ describe("carga masiva de usuarios", () => {
   })
 })
 
+describe("carga de saldos iniciales", () => {
+  const saldos = (filas: any[], aplicar = false) => {
+    const [r] = despachar(plataformaDemo({ store, email: () => quien }), [{ fn: "importarSaldos", args: { filas, aplicar } }])
+    if (r.error) throw new Error(r.error)
+    return r.data
+  }
+  const q = (args: any) => despachar(plataformaDemo({ store, email: () => quien }), [{ fn: "q", args: { filters: [], ...args } }])[0].data
+
+  it("crea anticipos ya liberados con su saldo, bitácora y aviso, sin pasar por autorización", () => {
+    const r = saldos([
+      { numero_empleado: "1002", saldo_pendiente: "$8,500.00", fecha: "15/10/2026", concepto: "Anticipo viaje a Monterrey", referencia: "ANT-0981" },
+      { numero_empleado: "1002", saldo_pendiente: "1200.5", fecha: "2026-11-03", referencia: "ANT-1002" },
+      { numero_empleado: "1006", saldo_pendiente: "3000" }, // Óscar, sin correo: lo administra Teresa
+    ], true)
+    expect(r).toMatchObject({ ok: true, aplicado: true, nuevos: 3 })
+    const si = store.rows("solicitudes").filter(s => s.origen === "saldo_inicial")
+    expect(si.map(s => s.id)).toEqual(["SI-2026-0001", "SI-2026-0002", "SI-2026-0003"])
+    expect(si[0]).toMatchObject({ tipo: "anticipo", status: "liberado", usuario_id: "gerente", monto: 8500, saldo_pendiente: 8500, concepto: "Anticipo viaje a Monterrey", capturado_por: "admin", centro_id: "CB-100" })
+    expect(String(si[0].fecha).slice(0, 10)).toBe("2026-10-15")
+    expect(si[1]).toMatchObject({ monto: 1200.5, concepto: "Saldo inicial de anticipo" })
+    expect(store.rows("bitacora").at(-3)).toMatchObject({ solicitud_id: "SI-2026-0001", accion: "liberado", usuario_id: "admin", detalle: "Saldo inicial cargado por Andrea Administradora · Ref: ANT-0981" })
+    expect(store.rows("notificaciones").slice(-3).map(n => [n.usuario_id, n.titulo])).toEqual([
+      ["gerente", "Tienes un saldo de anticipo por comprobar"], ["gerente", "Tienes un saldo de anticipo por comprobar"],
+      ["tesoreria", "Óscar López: Tienes un saldo de anticipo por comprobar"]])
+
+    // El dueño lo ve listo para comprobar, y no puede pedir otro anticipo hasta hacerlo
+    quien = "gerente@demo.test"
+    const porComprobar = q({ table: "solicitudes", op: "select", select: "id,saldo_pendiente", filters: [{ col: "usuario_id", op: "eq", val: "gerente" }, { col: "tipo", op: "eq", val: "anticipo" }, { col: "status", op: "in", val: ["liberado", "parcial"] }, { col: "saldo_pendiente", op: "gt", val: 0 }] })
+    expect(porComprobar.data).toHaveLength(2)
+    expect(q({ table: "solicitudes", op: "insert", values: { id: "ANT-N", tipo: "anticipo", concepto: "x", monto: 1, status: "solicitado", usuario_id: "gerente" } }).error.message).toMatch(/SI-2026-0001, SI-2026-0002 siguen sin comprobar/)
+    // una segunda carga continúa el consecutivo
+    quien = "admin@demo.test"
+    saldos([{ numero_empleado: "1004", saldo_pendiente: "10" }], true)
+    expect(store.rows("solicitudes").at(-1)!.id).toBe("SI-2026-0004")
+  })
+
+  it("no carga dos veces el mismo saldo y reporta cada problema sin guardar nada", () => {
+    saldos([{ numero_empleado: "1002", saldo_pendiente: "500", fecha: "2026-11-01", referencia: "A-1" }, { numero_empleado: "1003", saldo_pendiente: "700", fecha: "2026-11-02" }], true)
+    const antes = store.rows("solicitudes").length
+    const r = saldos([
+      { numero_empleado: "1002", saldo_pendiente: "999", referencia: "a-1" },          // misma referencia
+      { numero_empleado: "1003", saldo_pendiente: "700.00", fecha: "02/11/2026" },      // mismo importe y fecha, sin referencia
+      { numero_empleado: "9999", saldo_pendiente: "100" },
+      { numero_empleado: "1004", saldo_pendiente: "-50", fecha: "31/02/2026" },
+      { numero_empleado: "1004", saldo_pendiente: "mil" },
+      { numero_empleado: "1004", saldo_pendiente: "100", fecha: "2099-01-01" },
+      { numero_empleado: "1004", saldo_pendiente: "100", referencia: "B-1" }, { numero_empleado: "1004", saldo_pendiente: "200", referencia: "B-1" },
+    ], true)
+    expect(r.ok).toBe(false); expect(store.rows("solicitudes")).toHaveLength(antes)
+    const de = (fila: number) => r.errores.filter((e: any) => e.fila === fila).map((e: any) => e.mensaje).join(" | ")
+    expect(de(2)).toMatch(/referencia "a-1".*ya está cargado/)
+    expect(de(3)).toMatch(/Ya hay un saldo inicial de 1003/)
+    expect(de(4)).toMatch(/No existe un usuario con el número de empleado 9999/)
+    expect(de(5)).toMatch(/no es un importe válido/); expect(de(5)).toMatch(/fecha "31\/02\/2026" no es válida/)
+    expect(de(6)).toMatch(/no es un importe válido/)
+    expect(de(7)).toMatch(/no puede ser futura/)
+    expect(de(9)).toMatch(/viene repetido/)
+    quien = "tesoreria@demo.test"
+    expect(() => saldos([{ numero_empleado: "1004", saldo_pendiente: "1" }])).toThrow(/Solo administración/)
+  })
+})
+
 describe("CSV", () => {
   it("lee comas, punto y coma, comillas, saltos dentro de celdas y celdas forzadas a texto de Excel", () => {
     expect(leerCSV('﻿Número de empleado,Nombre\r\n="0042","Pérez, ""Pepe"""\r\n\r\n7,"dos\nlíneas"\r\n')).toEqual([["Número de empleado", "Nombre"], ["0042", 'Pérez, "Pepe"'], ["7", "dos\nlíneas"]])
