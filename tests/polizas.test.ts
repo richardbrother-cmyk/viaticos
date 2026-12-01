@@ -34,4 +34,22 @@ describe("pólizas: cuenta del deudor", () => {
     ] as any, usuarios, centros, [{ cuenta: "6121000002", nombre: "Hospedaje", grupo: "Viáticos", activo: true }], filtros)
     expect(l.map(x => [x.folio, x.cuenta, x.debe, x.haber])).toEqual([["CMP-1", "6121000002", 400, 0], ["CMP-1", "6000000", 0, 400]])
   })
+  it("separa en dos grupos: anticipos (con sus cierres) y comprobaciones con reembolsos", () => {
+    const todas = [
+      sol({ id: "ANT-1", tipo: "anticipo", usuario: "uuid-largo-1", monto: 1000, status: "liberado" }),
+      sol({ id: "CIE-1", tipo: "comprobacion", usuario: "uuid-largo-1", monto: 200, status: "liberado", esCierre: true, anticipoRef: "ANT-1" }),
+      sol({ id: "CMP-1", tipo: "comprobacion", usuario: "uuid-largo-1", monto: 400, status: "liberado", anticipoRef: "ANT-1", cfdi: [{ uuid: "U1", emisor: "Hotel", total: 400, cuenta: "6121000002" }] }),
+      sol({ id: "REM-1", tipo: "reembolso", usuario: "uuid-largo-1", monto: 90, status: "comprobado", cfdi: [{ uuid: "U2", emisor: "Taxi", total: 90, cuenta: "6121000004" }] }),
+    ] as any
+    const folios = (grupo?: any) => Array.from(new Set(generarPolizas(todas, usuarios, centros, [], { ...filtros, grupo }).map(l => l.folio)))
+    expect(folios("anticipos")).toEqual(["ANT-1", "CIE-1"])
+    expect(folios("gastos")).toEqual(["CMP-1", "REM-1"])
+    expect(folios()).toHaveLength(4) // sin grupo, todas
+    // en "gastos" no hay ninguna línea de Deudor ni de Bancos; en "anticipos" ninguna de gasto
+    const cuentas = (grupo: any) => generarPolizas(todas, usuarios, centros, [], { ...filtros, grupo }).map(l => l.nombreCuenta)
+    expect(cuentas("gastos").some(n => /Deudor|Bancos/.test(n))).toBe(false)
+    expect(cuentas("anticipos").every(n => /Deudor|Bancos/.test(n))).toBe(true)
+    // la numeración empieza en 1 dentro de cada grupo
+    expect(generarPolizas(todas, usuarios, centros, [], { ...filtros, grupo: "gastos" })[0].poliza).toBe("POL-0001")
+  })
 })

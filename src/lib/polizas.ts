@@ -6,14 +6,23 @@ import type { Solicitud, CuentaContable, Usuario, Centro, PolizaLinea } from "@/
 
 const PROVEEDOR_UNICO = "6000000"
 
+/**
+ * Las pólizas se capturan en dos tandas:
+ *  - "anticipos": movimientos de Deudor contra Bancos (entrega del anticipo y reintegro por cierre).
+ *  - "gastos": comprobaciones y reembolsos, que llevan facturas y cuentas de gasto.
+ */
+export type GrupoPoliza = "anticipos" | "gastos"
+const esCierreDe = (s: Solicitud) => !!(s.esCierre || (s.concepto && s.concepto.includes("[CIERRE]")))
+export const grupoDe = (s: Solicitud): GrupoPoliza => (s.tipo === "anticipo" || esCierreDe(s) ? "anticipos" : "gastos")
+
 export function generarPolizas(
   solicitudes: Solicitud[],
   usuarios: Usuario[],
   centros: Centro[],
   catalogo: CuentaContable[],
-  filtros: { desde: Date; hasta: Date; centro: string }
+  filtros: { desde: Date; hasta: Date; centro: string; grupo?: GrupoPoliza }
 ): PolizaLinea[] {
-  const { desde, hasta, centro } = filtros
+  const { desde, hasta, centro, grupo } = filtros
   const findUser = (id: string) => usuarios.find(u => u.id === id)
   const findCentro = (id: string) => centros.find(c => c.id === id)
   const findCuenta = (cta: string) => catalogo.find(c => c.cuenta === cta)
@@ -25,6 +34,7 @@ export function generarPolizas(
     } else if (s.tipo === "comprobacion" || s.tipo === "reembolso") {
       if (s.status === "rechazado" || s.status === "solicitado") return false
     } else return false
+    if (grupo && grupoDe(s) !== grupo) return false
     if (s.fecha < desde || s.fecha > hasta) return false
     if (centro !== "todos") {
       const u = findUser(s.usuario)
@@ -62,7 +72,7 @@ export function generarPolizas(
 
     } else {
       // Comprobacion / Reembolso
-      const esCierre = !!(s.esCierre || (s.concepto && s.concepto.includes("[CIERRE]")))
+      const esCierre = esCierreDe(s)
       const division = u.division || "4105"
       const cuentaBanco = getBancosAccount(division)
       const cuentaBancoNombre = findCuenta(cuentaBanco)?.nombre || `Bancos ${division}`

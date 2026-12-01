@@ -6,7 +6,7 @@ import { VisorArchivos, type ArchivoVisor } from "@/components/ui/VisorArchivos"
 import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
-import { generarPolizas, agruparPorPoliza } from "@/lib/polizas"
+import { generarPolizas, agruparPorPoliza, type GrupoPoliza } from "@/lib/polizas"
 import { useCatalogos } from "@/hooks/useCatalogos"
 import type { Solicitud, PolizaLinea } from "@/types"
 import { Search, Download, CheckCircle2, AlertTriangle, ChevronUp, ChevronDown } from "lucide-react"
@@ -27,6 +27,8 @@ export default function ContadorPolizasPage() {
   const [fechaIni, setFechaIni] = useState(primerDiaMes)
   const [fechaFin, setFechaFin] = useState(hoyStr)
   const [centro, setCentro] = useState("todos")
+  // Las pólizas se capturan por separado: anticipos por un lado, gastos con factura por otro
+  const [grupo, setGrupo] = useState<GrupoPoliza>("anticipos")
 
   useEffect(() => {
     const sb = createClient()
@@ -56,14 +58,17 @@ export default function ContadorPolizasPage() {
       })
   }, [])
 
-  const polizas = useMemo(() => {
-    if (!loaded || loadingData) return []
-    return agruparPorPoliza(generarPolizas(solicitudes, usuarios, centros, catalogoGastos, {
+  const porGrupo = useMemo(() => {
+    const vacio = { anticipos: [], gastos: [] } as Record<GrupoPoliza, ReturnType<typeof agruparPorPoliza>>
+    if (!loaded || loadingData) return vacio
+    const generar = (g: GrupoPoliza) => agruparPorPoliza(generarPolizas(solicitudes, usuarios, centros, catalogoGastos, {
       desde: new Date(fechaIni + "T00:00:00"),
       hasta: new Date(fechaFin + "T23:59:59"),
-      centro,
+      centro, grupo: g,
     }))
+    return { anticipos: generar("anticipos"), gastos: generar("gastos") }
   }, [solicitudes, usuarios, centros, catalogoGastos, fechaIni, fechaFin, centro, loaded, loadingData])
+  const polizas = porGrupo[grupo]
 
   const exportarCSV = () => {
     const headers = ["Póliza","Folio","Fecha","Centro","División","Cuenta","Nombre Cuenta","T/D","Debe","Haber","Concepto","Proveedor"]
@@ -75,7 +80,7 @@ export default function ContadorPolizasPage() {
     const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(",")).join("\n")
     const a = document.createElement("a")
     a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }))
-    a.download = `polizas_${fechaIni}_${fechaFin}.csv`
+    a.download = `polizas_${grupo === "anticipos" ? "anticipos" : "comprobaciones_reembolsos"}_${fechaIni}_${fechaFin}.csv`
     a.click()
   }
 
@@ -111,6 +116,16 @@ export default function ContadorPolizasPage() {
               {centros.map(c => <option key={c.id} value={c.id}>{c.id} · {c.nombre}</option>)}
             </select>
           </div>
+          <div>
+            <label style={{ fontSize: 11, color: "var(--text-3)", display: "block", marginBottom: 4 }}>Tipo de póliza</label>
+            <div className="segmented" role="group" aria-label="Tipo de póliza">
+              {([["anticipos", "Anticipos"], ["gastos", "Comprobaciones y reembolsos"]] as [GrupoPoliza, string][]).map(([g, etiqueta]) => (
+                <button key={g} type="button" aria-pressed={grupo === g} onClick={() => { setGrupo(g); setExpanded(null) }}>
+                  {etiqueta}{loaded && !loadingData ? ` · ${porGrupo[g].length}` : ""}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -128,7 +143,7 @@ export default function ContadorPolizasPage() {
         <SkeletonList rows={5}/>
       ) : polizas.length === 0 ? (
         <div className="card" style={{ padding: 40, textAlign: "center", color: "var(--text-3)" }}>
-          Sin pólizas en el período seleccionado
+          Sin pólizas de {grupo === "anticipos" ? "anticipos" : "comprobaciones y reembolsos"} en el período seleccionado
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
