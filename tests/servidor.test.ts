@@ -242,6 +242,25 @@ describe("usuarios sin correo administrados por otra persona", () => {
   })
 })
 
+describe("permiso de acceso a pólizas", () => {
+  it("deja consultar todas las solicitudes y sus comprobantes, pero no modificar ni ver datos bancarios", () => {
+    como("colaborador")
+    expect(q({ table: "solicitudes", op: "select", select: "id" }).data).toHaveLength(4) // solo las suyas
+    como("admin")
+    expect(q({ table: "usuarios", op: "update", values: { acceso_polizas: true }, filters: [eq("id", "colaborador")] }).error).toBeNull()
+    como("colaborador")
+    expect(llamar("boot").usuario.acceso_polizas).toBe(true)
+    expect(q({ table: "solicitudes", op: "select", select: "id" }).data).toHaveLength(8)
+    expect(q({ table: "comprobantes_cfdi", op: "select", select: "id" }).data).toHaveLength(4)
+    // sigue sin poder autorizar, editar catálogos ni ver la CLABE de otra persona
+    expect(q({ table: "solicitudes", op: "update", values: { status: "autorizado" }, filters: [eq("id", "ANT-2026-1001")], returning: true }).data).toEqual([])
+    expect(q({ table: "cuentas_contables", op: "insert", values: { cuenta: "1", nombre: "x" } }).error).toBeTruthy()
+    expect(q({ table: "usuarios", op: "select", filters: [eq("id", "usuario")], single: "single" }).data.clabe).toBeNull()
+    // nadie se lo asigna a sí mismo
+    expect(q({ table: "usuarios", op: "update", values: { acceso_polizas: true }, filters: [eq("id", "usuario")], returning: true }).data).toEqual([])
+  })
+})
+
 describe("acciones", () => {
   it("alta y baja de usuarios solo para administración", () => {
     expect(() => llamar("adminUsuarios", { accion: "createUser", body: { numero_empleado: "E1", nombre: "N", email: "n@demo.test", rol: "usuario" } })).toThrow(/No autorizado/)

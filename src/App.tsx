@@ -18,7 +18,7 @@ export default function App({ usuario }: { usuario: NonNullable<Sesion["usuario"
 
   let contenido: React.ReactNode
   if (!hallada) contenido = <NotFound />
-  else if (hallada.ruta.roles && !hallada.ruta.roles.includes(usuario.rol)) contenido = <Redirigir a="/dashboard" />
+  else if (hallada.ruta.roles && !hallada.ruta.roles.includes(usuario.rol) && !(hallada.ruta.permiso && usuario[hallada.ruta.permiso] === true)) contenido = <Redirigir a="/dashboard" />
   else {
     const Pagina = hallada.ruta.page
     contenido = (

@@ -37,7 +37,7 @@ export default function AdminUsuariosPage() {
   const [loading, setLoading] = useState(true)
   const [editando, setEditando] = useState<any|null>(null)
   const [creando, setCreando] = useState(false)
-  const [nuevoForm, setNuevoForm] = useState({ numero_empleado:"", nombre:"", correo:"", rol:"usuario", centro_id:"", gerente_id:"", division:"4105", sinCorreo:false, administrado_por:"" })
+  const [nuevoForm, setNuevoForm] = useState({ numero_empleado:"", nombre:"", correo:"", rol:"usuario", centro_id:"", gerente_id:"", division:"4105", sinCorreo:false, administrado_por:"", acceso_polizas:false })
   const [guardando, setGuardando] = useState(false)
   const [busqueda, setBusqueda] = useState("")
   const [toast, setToast] = useState<string|null>(null)
@@ -63,6 +63,7 @@ export default function AdminUsuariosPage() {
       nombre:editando.nombre, rol:editando.rol, numero_empleado:(editando.numero_empleado||"").trim()||null,
       centro_id:editando.centro_id||null, gerente_id:editando.gerente_id||null,
       ...(!editando.correo ? { administrado_por: editando.administrado_por || null } : {}),
+      acceso_polizas: !!editando.correo && editando.acceso_polizas === true,
       division:editando.division||"4105", clabe:editando.clabe||null, banco:editando.banco||null,
       iniciales:editando.nombre.split(" ").map((p:string)=>p[0]).slice(0,2).join("").toUpperCase(),
     }
@@ -73,17 +74,17 @@ export default function AdminUsuariosPage() {
   }
 
   const crearUsuario = async () => {
-    const { numero_empleado,nombre,correo,rol,centro_id,gerente_id,division,sinCorreo,administrado_por } = nuevoForm
+    const { numero_empleado,nombre,correo,rol,centro_id,gerente_id,division,sinCorreo,administrado_por,acceso_polizas } = nuevoForm
     if (!centro_id) { showToast("⚠ Debe asignar un Centro de beneficio al usuario"); return }
     if (!numero_empleado.trim()) { showToast("⚠ El número de empleado es obligatorio"); return }
     if (!nombre.trim()) { showToast("⚠ El nombre es obligatorio"); return }
     if (sinCorreo ? !administrado_por : !correo.trim()) { showToast(sinCorreo ? "⚠ Elige quién administra sus viáticos" : "⚠ El correo es obligatorio"); return }
     setGuardando(true)
     try {
-      await callWorker("createUser", { numero_empleado:numero_empleado.trim(),nombre,email:sinCorreo?"":correo,rol:sinCorreo?"usuario":rol,administrado_por:sinCorreo?administrado_por:null,centro:centro_id||null,gerente:gerente_id||null,division })
+      await callWorker("createUser", { numero_empleado:numero_empleado.trim(),nombre,email:sinCorreo?"":correo,rol:sinCorreo?"usuario":rol,administrado_por:sinCorreo?administrado_por:null,acceso_polizas:!sinCorreo&&acceso_polizas,centro:centro_id||null,gerente:gerente_id||null,division })
       showToast("✓ Usuario creado")
       setCreando(false)
-      setNuevoForm({ numero_empleado:"",nombre:"",correo:"",rol:"usuario",centro_id:"",gerente_id:"",division:"4105",sinCorreo:false,administrado_por:"" })
+      setNuevoForm({ numero_empleado:"",nombre:"",correo:"",rol:"usuario",centro_id:"",gerente_id:"",division:"4105",sinCorreo:false,administrado_por:"",acceso_polizas:false })
       await load()
     } catch(e:any) { showToast("⚠ "+e.message) }
     setGuardando(false)
@@ -144,6 +145,12 @@ export default function AdminUsuariosPage() {
             <input type="checkbox" checked={nuevoForm.sinCorreo} onChange={e=>setNuevoForm({...nuevoForm,sinCorreo:e.target.checked,rol:e.target.checked?"usuario":nuevoForm.rol})} style={{marginTop:3}}/>
             <span>No tiene correo de la empresa. Otra persona capturará sus viáticos a su nombre; no podrá autorizarlos.</span>
           </label>
+          {!nuevoForm.sinCorreo && (
+            <label style={{gridColumn:"1 / -1",display:"flex",gap:8,alignItems:"flex-start",fontSize:13,color:"var(--text-2)",cursor:"pointer"}}>
+              <input type="checkbox" checked={nuevoForm.acceso_polizas} onChange={e=>setNuevoForm({...nuevoForm,acceso_polizas:e.target.checked})} style={{marginTop:3}}/>
+              <span>Acceso a pólizas. Podrá consultar y exportar las pólizas de todas las solicitudes, aunque su rol no sea contador.</span>
+            </label>
+          )}
           <FormField label="Rol">
             <select className="select" value={nuevoForm.rol} disabled={nuevoForm.sinCorreo} onChange={e=>setNuevoForm({...nuevoForm,rol:e.target.value})}>
               {ROLES.map(r=><option key={r} value={r}>{r}</option>)}
@@ -222,6 +229,12 @@ export default function AdminUsuariosPage() {
           <FormField label="Banco">
             <input className="input" value={editando.banco||""} onChange={e=>setEditando({...editando,banco:e.target.value})}/>
           </FormField>
+          {editando.correo && (
+            <label style={{gridColumn:"1 / -1",display:"flex",gap:8,alignItems:"flex-start",fontSize:13,color:"var(--text-2)",cursor:"pointer"}}>
+              <input type="checkbox" checked={editando.acceso_polizas===true} onChange={e=>setEditando({...editando,acceso_polizas:e.target.checked})} style={{marginTop:3}}/>
+              <span>Acceso a pólizas. Podrá consultar y exportar las pólizas de todas las solicitudes, aunque su rol no sea contador.</span>
+            </label>
+          )}
         </div>}
       </Dialog>
 
@@ -243,7 +256,7 @@ export default function AdminUsuariosPage() {
                   </div></td>
                   <td className="mono" data-label="No. empleado" style={{fontSize:12,color:u.numero_empleado?"var(--text-2)":"var(--warn)"}}>{u.numero_empleado || "Falta"}</td>
                   <td className="cell-sub" style={{fontSize:12,color:"var(--text-3)"}}>{u.correo || <>Sin correo · lo administra {usuarios.find((x:any)=>x.id===u.administrado_por)?.nombre || "nadie"}</>}</td>
-                  <td data-label="Rol"><span style={{fontSize:11,padding:"2px 10px",borderRadius:12,background:ROL_COLOR[u.rol]+"22",color:ROL_COLOR[u.rol],fontWeight:600}}>{u.rol}</span></td>
+                  <td data-label="Rol"><span style={{fontSize:11,padding:"2px 10px",borderRadius:12,background:ROL_COLOR[u.rol]+"22",color:ROL_COLOR[u.rol],fontWeight:600}}>{u.rol}</span>{u.acceso_polizas===true && <span style={{fontSize:11,padding:"2px 8px",borderRadius:12,marginLeft:6,background:"var(--accent-soft)",color:"var(--accent)",fontWeight:600}}>Pólizas</span>}</td>
                   <td className="mono" data-label="División" style={{fontSize:12}}>{u.division||"4105"}</td>
                   <td data-label="Centro" style={{fontSize:12,color:"var(--text-3)"}}>{centros.find((c:any)=>c.id===u.centro_id)?.nombre||"—"}</td>
                   <td className="cell-actions"><div style={{display:"flex",gap:4}}>

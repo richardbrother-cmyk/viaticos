@@ -71,7 +71,7 @@ function adminUsuarios(c: Ctx, a: { accion: string; body: Row }) {
       centro_id: body.centro_id ?? body.centro ?? null,
       gerente_id: body.gerente_id ?? body.gerente ?? null,
       division: body.division ?? null,
-      clabe: null, banco: null, activo: true, notif_correo: true,
+      clabe: null, banco: null, activo: true, notif_correo: true, acceso_polizas: !administrado_por && body.acceso_polizas === true,
       suplente_id: null, suplente_desde: null, suplente_hasta: null,
       created_at: c.p.now().toISOString(),
     }])

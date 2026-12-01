@@ -47,7 +47,11 @@ export const AREA_ROLES = {
   todas:     ["tesoreria", "contador", "admin", "demo"],
 } as const
 
-interface Ruta { path: string; page: ComponentType; roles?: readonly string[] }
+interface Ruta {
+  path: string; page: ComponentType; roles?: readonly string[]
+  /** Columna de permiso del usuario que también da acceso, aunque su rol no esté en `roles` */
+  permiso?: string
+}
 
 const RUTAS: Ruta[] = [
   { path: "/dashboard", page: Dashboard },
@@ -68,7 +72,7 @@ const RUTAS: Ruta[] = [
   { path: "/tesoreria/pagados", page: TesoreriaPagados, roles: AREA_ROLES.tesoreria },
   { path: "/tesoreria/deudores", page: TesoreriaDeudores, roles: AREA_ROLES.tesoreria },
   { path: "/tesoreria/reportes", page: TesoreriaReportes, roles: AREA_ROLES.tesoreria },
-  { path: "/contador/polizas", page: ContadorPolizas, roles: AREA_ROLES.contador },
+  { path: "/contador/polizas", page: ContadorPolizas, roles: AREA_ROLES.contador, permiso: "acceso_polizas" },
   { path: "/contador/trazabilidad", page: ContadorTrazabilidad, roles: AREA_ROLES.contador },
   { path: "/contador/validacion-sat", page: ContadorValidacionSat, roles: AREA_ROLES.contador },
   { path: "/contador/conciliacion-sat", page: ContadorConciliacionSat, roles: AREA_ROLES.contador },

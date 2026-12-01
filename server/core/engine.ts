@@ -72,6 +72,11 @@ export class Ctx {
   get rol(): string { return this.yo?.rol || "" }
   get esAdmin() { return this.rol === "admin" || this.rol === "demo" }
   get esStaff() { return ["admin", "demo", "tesoreria", "contador"].includes(this.rol) }
+  /**
+   * Puede consultar todas las solicitudes: las áreas que pagan y contabilizan, y además
+   * quien tenga el permiso de pólizas (solo lectura; el permiso no deja modificar nada).
+   */
+  get veTodas() { return this.esStaff || this.yo?.acceso_polizas === true }
 
   /** Índice por llave primaria, recalculado cuando la tabla cambia. */
   porId(tabla: string): Map<string, Row> {
@@ -95,7 +100,7 @@ export class Ctx {
   }
   puedoVerSolicitud(solicitudId: any): boolean {
     const s = this.porId("solicitudes").get(String(solicitudId))
-    return !!s && (s.usuario_id === this.uid || this.esStaff || this.esMiEquipo(s.usuario_id))
+    return !!s && (s.usuario_id === this.uid || this.veTodas || this.esMiEquipo(s.usuario_id))
   }
 }
 
@@ -106,7 +111,7 @@ const ESTADOS_DE_APROBACION = ["autorizado", "validado", "liberado"]
 const Reglas = {
   ver(c: Ctx, t: string, r: Row): boolean {
     if (CATALOGOS.includes(t) || t === "usuarios") return true
-    if (t === "solicitudes") return r.usuario_id === c.uid || c.esStaff || c.esMiEquipo(r.usuario_id)
+    if (t === "solicitudes") return r.usuario_id === c.uid || c.veTodas || c.esMiEquipo(r.usuario_id)
     if (t === "solicitud_items" || t === "comprobantes_cfdi") return c.puedoVerSolicitud(r.solicitud_id)
     if (t === "notificaciones") return r.usuario_id === c.uid
     if (t === "bitacora") return r.solicitud_id ? c.puedoVerSolicitud(r.solicitud_id) : c.esStaff

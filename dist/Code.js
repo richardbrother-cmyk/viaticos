@@ -47,12 +47,13 @@ var App = (() => {
         activo: "b",
         notif_correo: "b",
         administrado_por: "s",
+        acceso_polizas: "b",
         suplente_id: "s",
         suplente_desde: "s",
         suplente_hasta: "s",
         created_at: "s"
       },
-      defaults: { id: "uuid", activo: true, notif_correo: true, created_at: "now" }
+      defaults: { id: "uuid", activo: true, notif_correo: true, acceso_polizas: false, created_at: "now" }
     },
     centros: {
       pk: "id",
@@ -286,6 +287,13 @@ var App = (() => {
     get esStaff() {
       return ["admin", "demo", "tesoreria", "contador"].includes(this.rol);
     }
+    /**
+     * Puede consultar todas las solicitudes: las áreas que pagan y contabilizan, y además
+     * quien tenga el permiso de pólizas (solo lectura; el permiso no deja modificar nada).
+     */
+    get veTodas() {
+      return this.esStaff || this.yo?.acceso_polizas === true;
+    }
     /** Índice por llave primaria, recalculado cuando la tabla cambia. */
     porId(tabla) {
       if (!this.cache[tabla]) {
@@ -309,7 +317,7 @@ var App = (() => {
     }
     puedoVerSolicitud(solicitudId) {
       const s = this.porId("solicitudes").get(String(solicitudId));
-      return !!s && (s.usuario_id === this.uid || this.esStaff || this.esMiEquipo(s.usuario_id));
+      return !!s && (s.usuario_id === this.uid || this.veTodas || this.esMiEquipo(s.usuario_id));
     }
   };
   var CATALOGOS = ["centros", "divisiones", "limites_gasto", "cuentas_contables", "ajustes"];
@@ -317,7 +325,7 @@ var App = (() => {
   var Reglas = {
     ver(c, t, r) {
       if (CATALOGOS.includes(t) || t === "usuarios") return true;
-      if (t === "solicitudes") return r.usuario_id === c.uid || c.esStaff || c.esMiEquipo(r.usuario_id);
+      if (t === "solicitudes") return r.usuario_id === c.uid || c.veTodas || c.esMiEquipo(r.usuario_id);
       if (t === "solicitud_items" || t === "comprobantes_cfdi") return c.puedoVerSolicitud(r.solicitud_id);
       if (t === "notificaciones") return r.usuario_id === c.uid;
       if (t === "bitacora") return r.solicitud_id ? c.puedoVerSolicitud(r.solicitud_id) : c.esStaff;
@@ -749,6 +757,7 @@ var App = (() => {
         banco: null,
         activo: true,
         notif_correo: true,
+        acceso_polizas: !administrado_por && body.acceso_polizas === true,
         suplente_id: null,
         suplente_desde: null,
         suplente_hasta: null,

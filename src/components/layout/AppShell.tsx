@@ -115,8 +115,16 @@ const ETIQUETA_CORTA: Record<string, string> = {
   "validacion-sat": "SAT", "conciliacion-sat": "Conciliar", catalogo: "Catálogo", reportes: "Reportes", equipo: "Equipo",
 }
 
+/** Agrega al menú del rol las secciones que el usuario tiene por permiso individual. */
+function conPermisos(grupos: NavGroup[], user: { acceso_polizas?: boolean }): NavGroup[] {
+  if (!user.acceso_polizas || grupos.some(g => g.items.some(i => i.id === "polizas"))) return grupos
+  const extra: NavGroup = { label: "Contabilidad", items: [{ id:"polizas", label:"Pólizas", icon: FileSpreadsheet, href:"/contador/polizas" }] }
+  const iPerfil = grupos.findIndex(g => g.items.some(i => i.id === "perfil"))
+  return iPerfil < 0 ? [...grupos, extra] : [...grupos.slice(0, iPerfil), extra, ...grupos.slice(iPerfil)]
+}
+
 interface Props {
-  user: { id?: string; nombre: string; rol: string; iniciales: string; correo?: string }
+  user: { id?: string; nombre: string; rol: string; iniciales: string; correo?: string; acceso_polizas?: boolean }
   children: React.ReactNode
 }
 
@@ -125,7 +133,7 @@ export function AppShell({ user, children }: Props) {
   const router = useRouter()
   const { mode, setMode } = useTheme()
   const dark = mode === "dark"
-  const navGroups = NAV_BY_ROL[user.rol] || []
+  const navGroups = conPermisos(NAV_BY_ROL[user.rol] || [], user)
   const navItems  = navGroups.flatMap(g => g.items)
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [textColor, setTextColor] = useState<string | null>(null)
