@@ -33,7 +33,7 @@ const AYUDA: [string, string][] = [
   ["rol", "usuario, gerente, tesoreria, contador o admin. Vacío = usuario."],
   ["centro", "Obligatorio. Clave de un centro de beneficio que ya exista."],
   ["division", "Código de división. Opcional."],
-  ["gerente_numero_empleado", "Número de empleado de su gerente directo. Puede venir en el mismo archivo."],
+  ["gerente_numero_empleado", "Número de empleado de su gerente directo. Puede venir en el mismo archivo. Vacío conserva el que ya tiene; un guion (-) lo quita."],
   ["administrado_por_numero_empleado", "Solo para quien no tiene correo: número de empleado de quien captura sus viáticos."],
   ["clabe", "18 dígitos, con la columna en formato Texto. Opcional."],
   ["banco", "Opcional."],

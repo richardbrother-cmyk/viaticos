@@ -796,8 +796,9 @@ var App = (() => {
       const division = txt(f.division) || (actual ? txt(actual.division) : "");
       if (division && divisiones.size && !divisiones.has(division)) err(i, `No existe la divisi\xF3n "${division}"`);
       const numGerente = txt(f.gerente_numero_empleado);
-      let gerente_id = null;
-      if (numGerente) {
+      let gerente_id = actual ? actual.gerente_id ?? null : null;
+      if (/^(-|ninguno|sin gerente)$/i.test(numGerente)) gerente_id = null;
+      else if (numGerente) {
         const idG = idPorNumero.get(numGerente);
         if (!idG) err(i, `No existe el n\xFAmero de empleado ${numGerente} indicado como gerente`);
         else if (idG === p.id) err(i, "Una persona no puede ser su propio gerente");

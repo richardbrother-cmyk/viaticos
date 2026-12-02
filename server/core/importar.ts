@@ -105,9 +105,11 @@ export function importarUsuarios(c: Ctx, a: { filas: Row[]; aplicar?: boolean })
     const division = txt(f.division) || (actual ? txt(actual.division) : "")
     if (division && divisiones.size && !divisiones.has(division)) err(i, `No existe la división "${division}"`)
 
+    // Gerente: vacío conserva el que ya tenía (la carga nunca borra); "-" lo quita
     const numGerente = txt(f.gerente_numero_empleado)
-    let gerente_id: string | null = null
-    if (numGerente) {
+    let gerente_id: string | null = actual ? actual.gerente_id ?? null : null
+    if (/^(-|ninguno|sin gerente)$/i.test(numGerente)) gerente_id = null
+    else if (numGerente) {
       const idG = idPorNumero.get(numGerente)
       if (!idG) err(i, `No existe el número de empleado ${numGerente} indicado como gerente`)
       else if (idG === p.id) err(i, "Una persona no puede ser su propio gerente")

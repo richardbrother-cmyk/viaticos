@@ -48,8 +48,20 @@ describe("carga masiva de usuarios", () => {
     ], true)
     expect(r).toMatchObject({ aplicado: true, nuevos: 0, actualizados: 2 })
     expect(store.rows("usuarios")).toHaveLength(total)
-    expect(u("1003")).toMatchObject({ id: "usuario", nombre: "Úrsula Usuario Pérez", centro_id: "CB-200", clabe: "012180001234567895", gerente_id: null, rol: "usuario" })
+    expect(u("1003")).toMatchObject({ id: "usuario", nombre: "Úrsula Usuario Pérez", centro_id: "CB-200", clabe: "012180001234567895", gerente_id: "gerente", rol: "usuario" })
     expect(u("9001")).toMatchObject({ id: "contador", rol: "contador" })
+  })
+
+  it("una columna de gerente vacía conserva el gerente que ya tenía; un guion lo quita", () => {
+    const fila = { numero_empleado: "1003", nombre: "Úrsula Usuario", correo: "usuario@demo.test", centro: "CB-100" }
+    importar([fila], true)
+    expect(u("1003")!.gerente_id).toBe("gerente") // no venía la columna: se conserva
+    importar([{ ...fila, gerente_numero_empleado: "" }], true)
+    expect(u("1003")!.gerente_id).toBe("gerente") // vacía: se conserva
+    importar([{ ...fila, gerente_numero_empleado: "1001" }], true)
+    expect(u("1003")!.gerente_id).toBe("admin")   // con número: se cambia
+    importar([{ ...fila, gerente_numero_empleado: "-" }], true)
+    expect(u("1003")!.gerente_id).toBeNull()        // guion: se quita
   })
 
   it("con un solo error no se guarda ninguna fila, y cada problema dice su fila del archivo", () => {
