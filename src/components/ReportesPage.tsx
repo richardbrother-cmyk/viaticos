@@ -1,6 +1,6 @@
 "use client"
 import type { LucideIcon } from "lucide-react"
-import { BarChart3, Building2, BookOpen, User, Clock, FileX, Calendar, ChevronDown, ChevronRight, ExternalLink, Download, Hourglass, ReceiptText, Timer, PencilLine, UserCheck, Ban, DatabaseZap } from "lucide-react"
+import { BarChart3, Building2, BookOpen, User, Clock, FileX, Calendar, ChevronDown, ChevronRight, ExternalLink, Download, Hourglass, ReceiptText, Timer, PencilLine, UserCheck, Ban, DatabaseZap, Layers, GitCompareArrows, Gauge, FileCheck2, Wallet, Workflow, Calculator } from "lucide-react"
 import { EstadoCuenta } from "@/components/reportes/EstadoCuenta"
 import { TiemposFlujo } from "@/components/reportes/TiemposFlujo"
 import { CorreccionesCuenta } from "@/components/reportes/CorreccionesCuenta"
@@ -8,6 +8,9 @@ import { PendientesResponsable } from "@/components/reportes/PendientesResponsab
 import { Rechazos } from "@/components/reportes/Rechazos"
 import { CapturaSap } from "@/components/reportes/CapturaSap"
 import { useUsuario } from "@/lib/UsuarioContext"
+import { GastoComparativo } from "@/components/reportes/GastoComparativo"
+import { GastoLimites } from "@/components/reportes/GastoLimites"
+import { CalidadComprobantes } from "@/components/reportes/CalidadComprobantes"
 import { useRouter } from "next/navigation"
 import { aCSV, descargarCSV } from "@/lib/csv"
 import { useState, useEffect, useMemo } from "react"
@@ -25,7 +28,8 @@ const SERIES = { anticipos: "Anticipos", reembolsos: "Reembolsos", comprobacione
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"]
 const MESES_LARGOS = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"]
 
-type Tab = "resumen" | "antiguedad" | "area" | "cuenta" | "usuario" | "sincomprobar" | "estadocuenta" | "tiempos" | "correcciones" | "pendientes" | "rechazos" | "captura"
+type Tab = "resumen" | "antiguedad" | "area" | "cuenta" | "usuario" | "sincomprobar" | "estadocuenta" | "tiempos" | "correcciones" | "pendientes" | "rechazos" | "captura" | "division" | "comparativo" | "limites" | "calidad"
+type Seccion = "resumen" | "gasto" | "deudores" | "flujo" | "contabilidad"
 
 /** Un anticipo ya pagado que todavía tiene saldo por comprobar. */
 interface Pendiente {
@@ -370,21 +374,36 @@ export default function ReportesPage() {
     return buckets
   }, [solicitudes])
 
-  const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
-    { id:"resumen",   label:"Resumen",       icon: BarChart3 },
-    { id:"area",      label:"Por área",      icon: Building2 },
-    { id:"cuenta",    label:"Por cuenta",    icon: BookOpen },
-    { id:"usuario",   label:"Por usuario",   icon: User },
-    { id:"antiguedad",label:"Antigüedad",    icon: Clock },
-    { id:"sincomprobar",label:"Sin comprobar por área", icon: Hourglass },
-    { id:"estadocuenta",label:"Estado de cuenta", icon: ReceiptText },
-    { id:"tiempos",   label:"Tiempos del flujo", icon: Timer },
-    { id:"correcciones",label:"Correcciones de cuenta", icon: PencilLine },
-    { id:"pendientes",label:"Pendientes por responsable", icon: UserCheck },
-    { id:"rechazos",  label:"Rechazos y devoluciones", icon: Ban },
-    // Solo para quien trabaja con pólizas
-    ...(veCaptura ? [{ id:"captura" as Tab, label:"Captura en SAP", icon: DatabaseZap }] : []),
+  // Los reportes se agrupan en secciones para no tener una sola fila interminable de pestañas
+  type DefTab = { id: Tab; label: string; icon: LucideIcon }
+  const SECCIONES: { id: Seccion; label: string; icon: LucideIcon; tabs: DefTab[] }[] = [
+    { id:"resumen", label:"Resumen", icon: BarChart3, tabs: [{ id:"resumen", label:"Resumen", icon: BarChart3 }] },
+    { id:"gasto", label:"Gasto", icon: Wallet, tabs: [
+      { id:"comparativo", label:"Comparativo", icon: GitCompareArrows },
+      { id:"division", label:"Por división", icon: Layers },
+      { id:"area",    label:"Por área",    icon: Building2 },
+      { id:"cuenta",  label:"Por cuenta",  icon: BookOpen },
+      { id:"usuario", label:"Por usuario", icon: User },
+      { id:"limites", label:"Límites y no deducibles", icon: Gauge },
+    ]},
+    { id:"deudores", label:"Deudores", icon: Hourglass, tabs: [
+      { id:"antiguedad", label:"Antigüedad", icon: Clock },
+      { id:"sincomprobar", label:"Sin comprobar por área", icon: Hourglass },
+      { id:"estadocuenta", label:"Estado de cuenta", icon: ReceiptText },
+    ]},
+    { id:"flujo", label:"Flujo", icon: Workflow, tabs: [
+      { id:"pendientes", label:"Pendientes por responsable", icon: UserCheck },
+      { id:"tiempos", label:"Tiempos del flujo", icon: Timer },
+      { id:"rechazos", label:"Rechazos y devoluciones", icon: Ban },
+    ]},
+    { id:"contabilidad", label:"Contabilidad", icon: Calculator, tabs: [
+      { id:"calidad", label:"Calidad de comprobantes", icon: FileCheck2 },
+      { id:"correcciones", label:"Correcciones de cuenta", icon: PencilLine },
+      // Solo para quien trabaja con pólizas
+      ...(veCaptura ? [{ id:"captura" as Tab, label:"Captura en SAP", icon: DatabaseZap }] : []),
+    ]},
   ]
+  const seccion = SECCIONES.find(x => x.tabs.some(t => t.id === tab)) || SECCIONES[0]
 
   if (loading) return (
     <>
@@ -415,21 +434,35 @@ export default function ReportesPage() {
         </div>
       </div>
 
-      {/* TABS */}
-      <div style={{display:"flex",gap:6,marginBottom:14,flexWrap:"wrap",overflowX:"auto"}}>
-        {TABS.map(t => (
-          <button key={t.id} onClick={()=>setTab(t.id)}
-            className="btn sm"
-            style={{
-              borderColor:tab===t.id?"var(--accent)":"var(--border)",
-              background:tab===t.id?"var(--accent-soft)":"var(--surface)",
-              color:tab===t.id?"var(--accent)":"var(--text-2)",
-              fontWeight:tab===t.id?700:500, whiteSpace:"nowrap",
-            }}>
-            {(() => { const TabIcon = t.icon; return <TabIcon size={14} strokeWidth={1.75} style={{marginRight:4,verticalAlign:"middle"}}/> })()}{t.label}
-          </button>
-        ))}
+      {/* SECCIONES Y SUS REPORTES */}
+      <div className="segmented" role="tablist" aria-label="Secciones de reportes" style={{marginBottom:10,maxWidth:"100%",overflowX:"auto"}}>
+        {SECCIONES.map(sec => {
+          const Icono = sec.icon
+          return (
+            <button key={sec.id} type="button" role="tab" aria-selected={seccion.id===sec.id} aria-pressed={seccion.id===sec.id}
+              onClick={()=>{ if (seccion.id!==sec.id) setTab(sec.tabs[0].id) }} style={{whiteSpace:"nowrap"}}>
+              <Icono size={14} strokeWidth={1.75} style={{marginRight:5,verticalAlign:"-2px"}}/>{sec.label}
+            </button>
+          )
+        })}
       </div>
+      {seccion.tabs.length > 1 && (
+        <div style={{display:"flex",gap:6,marginBottom:14,flexWrap:"wrap"}}>
+          {seccion.tabs.map(t => (
+            <button key={t.id} onClick={()=>setTab(t.id)}
+              className="btn sm"
+              style={{
+                borderColor:tab===t.id?"var(--accent)":"var(--border)",
+                background:tab===t.id?"var(--accent-soft)":"var(--surface)",
+                color:tab===t.id?"var(--accent)":"var(--text-2)",
+                fontWeight:tab===t.id?700:500, whiteSpace:"nowrap",
+              }}>
+              {(() => { const TabIcon = t.icon; return <TabIcon size={14} strokeWidth={1.75} style={{marginRight:4,verticalAlign:"middle"}}/> })()}{t.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {seccion.tabs.length <= 1 && <div style={{height:4}}/>}
 
       {/* RESUMEN (KPIs + LineChart interactivo) */}
       {tab==="resumen" && (
@@ -960,6 +993,10 @@ export default function ReportesPage() {
       {tab==="tiempos" && <TiemposFlujo anio={anio}/>}
       {tab==="correcciones" && <CorreccionesCuenta anio={anio}/>}
       {tab==="pendientes" && <PendientesResponsable/>}
+      {tab==="comparativo" && <GastoComparativo anio={anio}/>}
+      {tab==="division" && <GastoComparativo anio={anio} fija="division"/>}
+      {tab==="limites" && <GastoLimites anio={anio}/>}
+      {tab==="calidad" && <CalidadComprobantes anio={anio}/>}
       {tab==="rechazos" && <Rechazos anio={anio}/>}
       {tab==="captura" && veCaptura && <CapturaSap anio={anio}/>}
     </>

@@ -113,3 +113,49 @@ describe("rechazos", () => {
     expect(e("devuelto", "Devuelto para corrección por admin: cuenta equivocada · capturado por Liz")).toMatchObject({ tipo: "Devuelta", motivo: "cuenta equivocada" })
   })
 })
+
+import { comparar, excesos, calidad, claseDe, esNoDeducible, ES_GASTO, type LineaGasto } from "../src/lib/gasto"
+
+describe("reportes de gasto", () => {
+  const l = (o: Partial<LineaGasto>): LineaGasto => ({ solicitudId: "S", usuarioId: "ana", fecha: "2026-06-10T12:00:00Z", division: "4105", centro: "C1", cuenta: "6101", nombreCuenta: "Alimentos", total: 100, uuid: "A1B2C3D4-0000-4000-8000-000000000001", emisor: "X", satEstado: null, conArchivo: true, ...o })
+
+  it("solo cuenta como gasto lo ya pagado o aplicado, sin los cierres", () => {
+    expect(ES_GASTO({ tipo: "comprobacion", status: "liberado" })).toBe(true)
+    expect(ES_GASTO({ tipo: "reembolso", status: "comprobado" })).toBe(true)
+    expect(ES_GASTO({ tipo: "reembolso", status: "autorizado" })).toBe(false)
+    expect(ES_GASTO({ tipo: "anticipo", status: "liberado" })).toBe(false)
+    expect(ES_GASTO({ tipo: "comprobacion", status: "liberado", notas: "CIERRE_DEPOSITO · Ref 1" })).toBe(false)
+  })
+
+  it("compara dos periodos por cuenta, empleado o división, y no inventa porcentaje sin base", () => {
+    const actual = [l({ total: 300 }), l({ total: 200, cuenta: "6102", usuarioId: "luis", division: "4106" }), l({ total: 50, cuenta: "6103" })]
+    const anterior = [l({ total: 200 }), l({ total: 400, cuenta: "6104" })]
+    expect(comparar(actual, anterior, "cuenta").map(f => [f.clave, f.actual, f.anterior, f.diferencia, f.variacion])).toEqual([
+      ["6101", 300, 200, 100, 0.5], ["6102", 200, 0, 200, null], ["6103", 50, 0, 50, null], ["6104", 0, 400, -400, -1]])
+    expect(comparar(actual, anterior, "usuario").map(f => [f.clave, f.actual, f.anterior])).toEqual([["ana", 350, 600], ["luis", 200, 0]])
+    expect(comparar(actual, anterior, "division").map(f => [f.clave, f.actual])).toEqual([["4105", 350], ["4106", 200]])
+  })
+
+  it("detecta excesos por solicitud y por día, respetando cuenta y rol", () => {
+    const lineas = [
+      l({ solicitudId: "S1", total: 900 }), l({ solicitudId: "S1", total: 700 }),                       // 1,600 en una solicitud
+      l({ solicitudId: "S2", total: 1200, fecha: "2026-06-11T09:00:00Z" }), l({ solicitudId: "S3", total: 1400, fecha: "2026-06-11T18:00:00Z" }), // 2,600 el mismo día
+      l({ solicitudId: "S4", total: 5000, cuenta: "6102" }),                                            // otra cuenta
+      l({ solicitudId: "S5", total: 9000, usuarioId: "jefe" }),                                         // otro rol
+    ]
+    const limites = [{ id: "1", nombre: "Alimentos", cuenta: "6101", limite_monto: 1500, limite_diario: 2500, aplica_rol: "usuario" }, { id: "2", nombre: "Apagado", cuenta: null, limite_monto: 1, limite_diario: null, aplica_rol: null, activo: false }]
+    const r = excesos(lineas, limites, id => (id === "jefe" ? "gerente" : "usuario"))
+    expect(r.map(e => [e.tipo, e.referencia, e.gastado, e.permitido, e.exceso])).toEqual([["Por solicitud", "S1", 1600, 1500, 100], ["Por día", "2026-06-11", 2600, 2500, 100]])
+    expect(esNoDeducible("Gastos no deducibles")).toBe(true); expect(esNoDeducible("Hospedaje")).toBe(false)
+  })
+
+  it("clasifica los comprobantes y resume su validación ante el SAT", () => {
+    expect([claseDe({ uuid: "A1B2C3D4-0000-4000-8000-000000000001" }), claseDe({ uuid: "OCR-17" }), claseDe({ uuid: "IMG-17" }), claseDe({ uuid: "PDF-17" }), claseDe({ uuid: "SIN-UUID-1" }), claseDe({ uuid: "" })])
+      .toEqual(["Factura (XML)", "Ticket o foto", "Ticket o foto", "PDF sin XML", "Sin folio fiscal", "Sin folio fiscal"])
+    const c = calidad([l({ total: 600, satEstado: "Vigente" }), l({ total: 200, satEstado: "Cancelado" }), l({ total: 100 }), l({ total: 100, uuid: "OCR-1", conArchivo: false })])
+    expect(c.total).toBe(1000); expect(c.conFactura).toBe(0.9)
+    expect(c.porClase.map(x => [x.clase, x.n, x.importe])).toEqual([["Factura (XML)", 3, 900], ["Ticket o foto", 1, 100], ["PDF sin XML", 0, 0], ["Sin folio fiscal", 0, 0]])
+    expect(c.sat).toEqual({ vigentes: 1, canceladas: 1, noEncontradas: 0, sinValidar: 1 })
+    expect(c.sinArchivo).toBe(1); expect(c.problemas).toHaveLength(1)
+  })
+})

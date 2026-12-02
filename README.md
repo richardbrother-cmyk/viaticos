@@ -110,6 +110,20 @@ Para arrancar con los anticipos que ya se habían entregado antes de usar el sis
 - Cuenta para la regla del anticipo sin comprobar: quien tenga un saldo inicial no puede pedir otro anticipo hasta tener su comprobación en proceso.
 - El mismo saldo no se carga dos veces: se compara la referencia o, si no hay, empleado, fecha e importe.
 
+## Reportes
+
+La pantalla de Reportes está organizada en cinco secciones:
+
+| Sección | Reportes |
+| --- | --- |
+| Resumen | Cifras y tendencia del año |
+| Gasto | Comparativo contra el periodo anterior (por división, área, cuenta o empleado, con cruce al desplegar), por división, por área, por cuenta, por usuario, y límites con gasto no deducible |
+| Deudores | Antigüedad con detalle por persona, anticipos sin comprobar por área, y estado de cuenta por empleado en PDF |
+| Flujo | Pendientes por responsable, tiempos de cada paso, y rechazos y devoluciones con sus motivos |
+| Contabilidad | Calidad de comprobantes (con XML, tickets, estado SAT), correcciones de cuenta contable, y avance de captura en SAP |
+
+En los reportes de gasto nuevos, "gasto" son los comprobantes de comprobaciones y reembolsos ya pagados o aplicados; lo que sigue en revisión no cuenta. La división y el área son las del empleado. Los cálculos están en `src/lib/gasto.ts`, `src/lib/reportesFlujo.ts` y `src/lib/estadoCuenta.ts`, con sus pruebas en `tests/reportes.test.ts`.
+
 ## Reporte de liberaciones (tesorería)
 
 En Tesorería → Pagados se elige un rango de fechas (por fecha de liberación del pago) y el botón **Reporte PDF** genera el reporte de lo que muestra la tabla: número de solicitud, tipo, solicitante con su número de empleado, fecha de liberación, quién autorizó, concepto y monto, con el total al final. El PDF se guarda en la carpeta de comprobantes de Drive, dentro de `reportes`, y se abre en una pestaña nueva. La fecha de liberación y quién autorizó salen de la bitácora.
