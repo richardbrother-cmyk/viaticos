@@ -21,9 +21,9 @@ const ALIAS: Record<string, string> = {
 
 const LAYOUT: string[][] = [
   [...COLUMNAS],
-  ["EJEMPLO-1", "María Gerente Ejemplo", "maria.gerente@zapata.com.mx", "gerente", "CB-100", "4105", "", "", "012180001234567895", "BBVA", "no", "", "si"],
-  ["EJEMPLO-2", "Juan Vendedor Ejemplo", "juan.vendedor@zapata.com.mx", "usuario", "CB-100", "4105", "EJEMPLO-1", "", "", "", "no", "", "si"],
-  ["EJEMPLO-3", "Pedro Chofer Sin Correo", "", "usuario", "CB-100", "4105", "EJEMPLO-1", "EJEMPLO-2", "", "", "no", "", "si"],
+  ["EJEMPLO-1", "María Gerente Ejemplo", "maria.gerente@zapata.com.mx", "gerente", "CB-100", "4105", "", "", "012180001234567895", "BBVA", "no", "no", "", "si"],
+  ["EJEMPLO-2", "Juan Vendedor Ejemplo", "juan.vendedor@zapata.com.mx", "usuario", "CB-100", "4105", "EJEMPLO-1", "", "", "", "no", "no", "", "si"],
+  ["EJEMPLO-3", "Pedro Chofer Sin Correo", "", "usuario", "CB-100", "4105", "EJEMPLO-1", "EJEMPLO-2", "", "", "no", "no", "", "si"],
 ]
 
 const AYUDA: [string, string][] = [
@@ -38,6 +38,7 @@ const AYUDA: [string, string][] = [
   ["clabe", "18 dígitos, con la columna en formato Texto. Opcional."],
   ["banco", "Opcional."],
   ["acceso_polizas", "si o no. Vacío = no."],
+  ["ver_todo", "si o no. Consulta general: ve todas las solicitudes y reportes (directores). Vacío = no."],
   ["divisiones_admin", "Solo para rol admin: divisiones que autoriza y valida, separadas por coma. Vacío = todas."],
   ["activo", "si o no. Vacío = si. Con \"no\" la persona deja de poder entrar."],
 ]
@@ -50,7 +51,7 @@ export async function exportarUsuarios(): Promise<number> {
   const filas = us.map((u: any) => [
     u.numero_empleado || "", u.nombre || "", u.correo || "", u.rol || "", u.centro_id || "", u.division || "",
     numero(u.gerente_id), numero(u.administrado_por), u.clabe || "", u.banco || "",
-    u.acceso_polizas === true ? "si" : "no", u.divisiones_admin || "", u.activo === false ? "no" : "si",
+    u.acceso_polizas === true ? "si" : "no", u.ver_todo === true ? "si" : "no", u.divisiones_admin || "", u.activo === false ? "no" : "si",
   ])
   descargarCSV(`usuarios_${new Date().toISOString().slice(0, 10)}.csv`, aCSV([[...COLUMNAS], ...filas], COMO_TEXTO))
   return filas.length

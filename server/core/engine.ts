@@ -74,9 +74,10 @@ export class Ctx {
   get esStaff() { return ["admin", "demo", "tesoreria", "contador"].includes(this.rol) }
   /**
    * Puede consultar todas las solicitudes: las áreas que pagan y contabilizan, y además
-   * quien tenga el permiso de pólizas (solo lectura; el permiso no deja modificar nada).
+   * quien tenga el permiso de pólizas o el de consulta general (un director, por ejemplo).
+   * Los permisos son de solo lectura: no dejan autorizar ni modificar nada.
    */
-  get veTodas() { return this.esStaff || this.yo?.acceso_polizas === true }
+  get veTodas() { return this.esStaff || this.yo?.acceso_polizas === true || this.yo?.ver_todo === true }
 
   /** Índice por llave primaria, recalculado cuando la tabla cambia. */
   porId(tabla: string): Map<string, Row> {

@@ -286,6 +286,38 @@ describe("corrección de la cuenta contable de un comprobante", () => {
   })
 })
 
+describe("consulta general (director)", () => {
+  it("un gerente con el permiso ve todo, pero solo autoriza a su equipo directo", () => {
+    // Gerardo es gerente de Úrsula y Carlos. Se agrega Dora como directora: jefa de Gerardo.
+    como("admin")
+    const { userId: dora } = llamar("adminUsuarios", { accion: "createUser", body: { numero_empleado: "D1", nombre: "Dora Directora", email: "dora@demo.test", rol: "gerente", centro: "CB-100", ver_todo: true } })
+    q({ table: "usuarios", op: "update", values: { gerente_id: dora }, filters: [eq("id", "gerente")] })
+    quien = "dora@demo.test"
+    expect(llamar("boot").usuario).toMatchObject({ rol: "gerente", ver_todo: true })
+    expect(q({ table: "solicitudes", op: "select", select: "id" }).data).toHaveLength(8)            // ve las de todos
+    expect(q({ table: "comprobantes_cfdi", op: "select", select: "id" }).data).toHaveLength(4)
+    const poner = (id: string) => q({ table: "solicitudes", op: "update", values: { status: "autorizado" }, filters: [eq("id", id)], returning: true })
+    expect(poner("ANT-2026-1001").data).toEqual([])                                                    // de Úrsula: no es su equipo directo
+    expect(store.rows("solicitudes").find(x => x.id === "ANT-2026-1001")!.status).toBe("solicitado")
+    // una solicitud de su gerente directo sí la autoriza
+    quien = "gerente@demo.test"
+    expect(q({ table: "solicitudes", op: "insert", values: { id: "REE-G1", tipo: "reembolso", concepto: "x", monto: 50, status: "solicitado", usuario_id: "gerente" } }).error).toBeNull()
+    quien = "dora@demo.test"
+    expect(poner("REE-G1").data[0].status).toBe("autorizado")
+    // sigue sin permisos de administración ni datos bancarios ajenos
+    expect(q({ table: "cuentas_contables", op: "insert", values: { cuenta: "1", nombre: "x" } }).error).toBeTruthy()
+    expect(q({ table: "usuarios", op: "select", filters: [eq("id", "usuario")], single: "single" }).data.clabe).toBeNull()
+    expect(() => llamar("marcarPoliza", { solicitudId: "ANT-2026-1005", capturada: true, documento: "1" })).toThrow(/No tienes acceso/)
+  })
+  it("sin el permiso, ese mismo gerente solo ve a su equipo directo", () => {
+    como("admin")
+    const { userId: dora } = llamar("adminUsuarios", { accion: "createUser", body: { numero_empleado: "D1", nombre: "Dora Directora", email: "dora@demo.test", rol: "gerente", centro: "CB-100" } })
+    q({ table: "usuarios", op: "update", values: { gerente_id: dora }, filters: [eq("id", "gerente")] })
+    quien = "dora@demo.test"
+    expect(q({ table: "solicitudes", op: "select", select: "id" }).data).toEqual([]) // Gerardo no tiene solicitudes propias
+  })
+})
+
 describe("alcance de un administrador por división", () => {
   // Úrsula es de la división 4105 y Carlos de la 4106
   const poner = (id: string, status: string) => q({ table: "solicitudes", op: "update", values: { status }, filters: [eq("id", id)], returning: true })

@@ -48,13 +48,14 @@ var App = (() => {
         notif_correo: "b",
         administrado_por: "s",
         acceso_polizas: "b",
+        ver_todo: "b",
         divisiones_admin: "s",
         suplente_id: "s",
         suplente_desde: "s",
         suplente_hasta: "s",
         created_at: "s"
       },
-      defaults: { id: "uuid", activo: true, notif_correo: true, acceso_polizas: false, created_at: "now" }
+      defaults: { id: "uuid", activo: true, notif_correo: true, acceso_polizas: false, ver_todo: false, created_at: "now" }
     },
     centros: {
       pk: "id",
@@ -302,10 +303,11 @@ var App = (() => {
     }
     /**
      * Puede consultar todas las solicitudes: las áreas que pagan y contabilizan, y además
-     * quien tenga el permiso de pólizas (solo lectura; el permiso no deja modificar nada).
+     * quien tenga el permiso de pólizas o el de consulta general (un director, por ejemplo).
+     * Los permisos son de solo lectura: no dejan autorizar ni modificar nada.
      */
     get veTodas() {
-      return this.esStaff || this.yo?.acceso_polizas === true;
+      return this.esStaff || this.yo?.acceso_polizas === true || this.yo?.ver_todo === true;
     }
     /** Índice por llave primaria, recalculado cuando la tabla cambia. */
     porId(tabla) {
@@ -808,6 +810,9 @@ var App = (() => {
       if (/e\+?\d+$/i.test(clabe)) err(i, "La CLABE viene en notaci\xF3n cient\xEDfica: da formato de Texto a esa columna en Excel y vuelve a escribirla");
       else if (clabe && !/^\d{18}$/.test(clabe)) err(i, "La CLABE debe tener 18 d\xEDgitos");
       const acceso = siNo(f.acceso_polizas, actual ? actual.acceso_polizas === true : false);
+      const verTodo = siNo(f.ver_todo, actual ? actual.ver_todo === true : false);
+      if (verTodo === null) err(i, 'ver_todo debe ser "si" o "no"');
+      if (verTodo && administrado_por) err(i, "Una persona sin correo no puede tener consulta general");
       const activo = siNo(f.activo, actual ? actual.activo !== false : true);
       if (acceso === null) err(i, 'acceso_polizas debe ser "si" o "no"');
       if (activo === null) err(i, 'activo debe ser "si" o "no"');
@@ -834,6 +839,7 @@ var App = (() => {
         clabe: clabe || (actual ? actual.clabe ?? null : null),
         banco: txt(f.banco) || (actual ? actual.banco ?? null : null),
         acceso_polizas: acceso === true,
+        ver_todo: verTodo === true,
         activo: activo !== false,
         divisiones_admin: divs || null
       };
@@ -1036,6 +1042,7 @@ var App = (() => {
         activo: true,
         notif_correo: true,
         acceso_polizas: !administrado_por && body.acceso_polizas === true,
+        ver_todo: !administrado_por && body.ver_todo === true,
         divisiones_admin: null,
         suplente_id: null,
         suplente_desde: null,

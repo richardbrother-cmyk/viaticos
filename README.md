@@ -93,6 +93,10 @@ En Administración → Usuarios:
 - Primero se revisa el archivo completo y se muestran los problemas con su número de fila. Si hay uno solo, no se guarda nada.
 - En Excel hay que guardar como "CSV UTF-8 (delimitado por comas)" y dar formato de Texto a las columnas de número de empleado y CLABE.
 
+## Consulta general (directores)
+
+En Administración → Usuarios hay una casilla **Consulta general** (columna `ver_todo`). Quien la tiene ve todas las solicitudes, sus comprobantes y los reportes completos, y le aparece "Todas las sol." en el menú. Es de solo lectura: no cambia a quién autoriza ni qué avisos recibe. Un director se configura con rol `gerente`, como gerente directo de sus gerentes, y con esta casilla marcada: autoriza solo a sus gerentes y ve a toda la empresa.
+
 ## Administradores por división
 
 En Administración → Usuarios → Editar, a un usuario con rol admin se le pueden marcar las **divisiones que autoriza y valida** (columna `divisiones_admin`, códigos separados por coma). Sin marcar ninguna atiende todas. Con divisiones asignadas, a ese administrador solo le llegan los avisos de las solicitudes de esas divisiones, solo las ve en Validar y en Por aprobar, y el servidor rechaza que autorice o valide las de otra división. La división de una solicitud es la del solicitante. Si ninguna persona tiene asignada una división, el aviso llega a todos los administradores para que no se pierda.

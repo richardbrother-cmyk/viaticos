@@ -11,7 +11,7 @@ import type { Row } from "./schema"
 
 export const COLUMNAS_USUARIOS = [
   "numero_empleado", "nombre", "correo", "rol", "centro", "division",
-  "gerente_numero_empleado", "administrado_por_numero_empleado", "clabe", "banco", "acceso_polizas", "divisiones_admin", "activo",
+  "gerente_numero_empleado", "administrado_por_numero_empleado", "clabe", "banco", "acceso_polizas", "ver_todo", "divisiones_admin", "activo",
 ] as const
 
 const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"]
@@ -121,6 +121,9 @@ export function importarUsuarios(c: Ctx, a: { filas: Row[]; aplicar?: boolean })
     else if (clabe && !/^\d{18}$/.test(clabe)) err(i, "La CLABE debe tener 18 dígitos")
 
     const acceso = siNo(f.acceso_polizas, actual ? actual.acceso_polizas === true : false)
+    const verTodo = siNo(f.ver_todo, actual ? actual.ver_todo === true : false)
+    if (verTodo === null) err(i, 'ver_todo debe ser "si" o "no"')
+    if (verTodo && administrado_por) err(i, "Una persona sin correo no puede tener consulta general")
     const activo = siNo(f.activo, actual ? actual.activo !== false : true)
     if (acceso === null) err(i, 'acceso_polizas debe ser "si" o "no"')
     if (activo === null) err(i, 'activo debe ser "si" o "no"')
@@ -139,7 +142,7 @@ export function importarUsuarios(c: Ctx, a: { filas: Row[]; aplicar?: boolean })
       id: p.id, numero_empleado: numero, nombre, iniciales: iniciales(nombre), correo: administrado_por ? null : correo || null,
       rol, centro_id: centro || null, division: division || null, gerente_id, administrado_por,
       clabe: clabe || (actual ? actual.clabe ?? null : null), banco: txt(f.banco) || (actual ? actual.banco ?? null : null),
-      acceso_polizas: acceso === true, activo: activo !== false, divisiones_admin: divs || null,
+      acceso_polizas: acceso === true, ver_todo: verTodo === true, activo: activo !== false, divisiones_admin: divs || null,
     }
     return { fila, actual }
   })

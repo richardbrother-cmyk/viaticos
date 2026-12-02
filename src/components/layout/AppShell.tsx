@@ -116,15 +116,24 @@ const ETIQUETA_CORTA: Record<string, string> = {
 }
 
 /** Agrega al menú del rol las secciones que el usuario tiene por permiso individual. */
-function conPermisos(grupos: NavGroup[], user: { acceso_polizas?: boolean }): NavGroup[] {
-  if (!user.acceso_polizas || grupos.some(g => g.items.some(i => i.id === "polizas"))) return grupos
-  const extra: NavGroup = { label: "Contabilidad", items: [{ id:"polizas", label:"Pólizas", icon: FileSpreadsheet, href:"/contador/polizas" }] }
+function conPermisos(grupos: NavGroup[], user: { acceso_polizas?: boolean; ver_todo?: boolean }): NavGroup[] {
+  const tiene = (id: string) => grupos.some(g => g.items.some(i => i.id === id))
+  const extras: NavGroup[] = []
+  // Consulta general (p. ej. un director): ve todas las solicitudes y los reportes completos, sin autorizar más que a su equipo
+  if (user.ver_todo) {
+    const items: NavItem[] = []
+    if (!tiene("todas")) items.push({ id:"todas", label:"Todas las sol.", icon: FolderOpen, href:"/solicitudes/todas" })
+    if (!tiene("reportes")) items.push({ id:"reportes", label:"Reportes", icon: BarChart3, href:"/gerente/reportes" })
+    if (items.length) extras.push({ label: "Consulta general", items })
+  }
+  if (user.acceso_polizas && !tiene("polizas")) extras.push({ label: "Contabilidad", items: [{ id:"polizas", label:"Pólizas", icon: FileSpreadsheet, href:"/contador/polizas" }] })
+  if (!extras.length) return grupos
   const iPerfil = grupos.findIndex(g => g.items.some(i => i.id === "perfil"))
-  return iPerfil < 0 ? [...grupos, extra] : [...grupos.slice(0, iPerfil), extra, ...grupos.slice(iPerfil)]
+  return iPerfil < 0 ? [...grupos, ...extras] : [...grupos.slice(0, iPerfil), ...extras, ...grupos.slice(iPerfil)]
 }
 
 interface Props {
-  user: { id?: string; nombre: string; rol: string; iniciales: string; correo?: string; acceso_polizas?: boolean }
+  user: { id?: string; nombre: string; rol: string; iniciales: string; correo?: string; acceso_polizas?: boolean; ver_todo?: boolean }
   children: React.ReactNode
 }
 
