@@ -1,6 +1,8 @@
 "use client"
 import type { LucideIcon } from "lucide-react"
-import { BarChart3, Building2, BookOpen, User, Clock, FileX, Calendar } from "lucide-react"
+import { BarChart3, Building2, BookOpen, User, Clock, FileX, Calendar, ChevronDown, ChevronRight, ExternalLink, Download, Hourglass } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { aCSV, descargarCSV } from "@/lib/csv"
 import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN, fmtFecha } from "@/lib/format"
@@ -16,13 +18,63 @@ const SERIES = { anticipos: "Anticipos", reembolsos: "Reembolsos", comprobacione
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"]
 const MESES_LARGOS = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"]
 
-type Tab = "resumen" | "antiguedad" | "area" | "cuenta" | "usuario"
+type Tab = "resumen" | "antiguedad" | "area" | "cuenta" | "usuario" | "sincomprobar"
+
+/** Un anticipo ya pagado que todavía tiene saldo por comprobar. */
+interface Pendiente {
+  id: string; usuarioId: string; nombre: string; iniciales: string; numero: string
+  areaId: string; area: string; depto: string
+  fecha: string; dias: number; monto: number; saldo: number; concepto: string; status: string
+  saldoInicial: boolean; referencia: string
+  /** Comprobaciones ligadas a este anticipo y cuántas siguen en revisión */
+  comprobaciones: number; enProceso: number
+}
+
+const colorDias = (d: number) => d > 60 ? "var(--danger)" : d > 30 ? "var(--warn)" : d > 15 ? "var(--st-orange)" : "var(--success)"
+
+/** Detalle de anticipos pendientes: fechas, concepto y avance; cada renglón abre la solicitud. */
+function ListaAnticipos({ items, conPersona = false, abrir }: { items: Pendiente[]; conPersona?: boolean; abrir: (id: string) => void }) {
+  return (
+    <table className="t" style={{ fontSize: 12.5, background: "var(--surface-2)" }}>
+      <thead>
+        <tr>
+          <th>Anticipo</th>{conPersona && <th>Persona</th>}<th>Fecha</th><th className="num">Días</th>
+          <th>Concepto</th><th>Comprobación</th><th className="num">Entregado</th><th className="num">Saldo</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map(a => (
+          <tr key={a.id} style={{ cursor: "pointer" }} title="Abrir el detalle del anticipo" onClick={() => abrir(a.id)}>
+            <td className="mono" style={{ whiteSpace: "nowrap" }}>
+              {a.id}
+              {a.saldoInicial && <div style={{ fontSize: 10.5, color: "var(--text-3)" }}>Saldo inicial{a.referencia ? ` · ${a.referencia}` : ""}</div>}
+            </td>
+            {conPersona && <td>{a.nombre}{a.numero && <div className="mono" style={{ fontSize: 10.5, color: "var(--text-3)" }}>No. {a.numero}</div>}</td>}
+            <td style={{ whiteSpace: "nowrap" }}>{fmtFecha(a.fecha)}</td>
+            <td className="num"><span style={{ fontWeight: 600, color: colorDias(a.dias) }}>{a.dias}d</span></td>
+            <td style={{ maxWidth: 260 }}>{a.concepto || "—"}</td>
+            <td style={{ color: a.enProceso ? "var(--accent)" : a.comprobaciones ? "var(--text-2)" : "var(--text-3)", whiteSpace: "nowrap" }}>
+              {a.enProceso ? `${a.enProceso} en revisión` : a.comprobaciones ? `${a.comprobaciones} ${a.comprobaciones === 1 ? "enviada" : "enviadas"}` : "Sin enviar"}
+            </td>
+            <td className="num">{fmtMXN(a.monto)}</td>
+            <td className="num" style={{ fontWeight: 600, color: "var(--warn)" }}>{fmtMXN(a.saldo)}</td>
+            <td style={{ width: 28, color: "var(--text-3)" }}><ExternalLink size={13} strokeWidth={2}/></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
 
 export default function ReportesPage() {
   const [tab, setTab] = useState<Tab>("resumen")
   const [filtroMes,  setFiltroMes]  = useState<string>("todos")
   const [filtroArea, setFiltroArea] = useState<string>("todos")
   const [bucketSel,  setBucketSel]  = useState<string | null>(null)  // bucket name for antiguedad filter
+  const router = useRouter()
+  const abrirSolicitud = (id: string) => router.push(`/solicitudes/${id}`)
+  const [deudorAbierto, setDeudorAbierto] = useState<string | null>(null)
+  const [areaAbierta,   setAreaAbierta]   = useState<string | null>(null)
   const [solicitudes, setSolicitudes] = useState<any[]>([])
   const [comprobantes,setComprobantes]= useState<any[]>([])
   const [cuentasMap,  setCuentasMap]  = useState<Record<string,string>>({})
@@ -34,11 +86,11 @@ export default function ReportesPage() {
   useEffect(() => {
     const sb = createClient()
     Promise.all([
-      sb.from("solicitudes").select("id,tipo,status,monto,fecha,usuario_id,saldo_pendiente,anticipo_ref,centro_id").order("fecha",{ascending:false}),
+      sb.from("solicitudes").select("id,tipo,status,monto,fecha,usuario_id,saldo_pendiente,anticipo_ref,centro_id,concepto,origen,anticipo_ref_externo").order("fecha",{ascending:false}),
       sb.from("comprobantes_cfdi").select("solicitud_id,cuenta,nombre_cuenta,total"),
       sb.from("cuentas_contables").select("cuenta,nombre"),
       sb.from("centros").select("*"),
-      sb.from("usuarios").select("id,nombre,iniciales,centro_id"),
+      sb.from("usuarios").select("id,nombre,iniciales,centro_id,numero_empleado"),
     ]).then(([s,comps,ctas,c,u]) => {
       setSolicitudes(s.data||[])
       setComprobantes(comps.data||[])
@@ -211,6 +263,55 @@ export default function ReportesPage() {
     return Object.values(map).sort((a,b) => b.total - a.total)
   }, [del_anio, usuarios, centros, filtroMes, filtroArea])
 
+  // ── Anticipos pagados con saldo por comprobar (base de Antigüedad y de Sin comprobar) ──
+  const pendientes = useMemo<Pendiente[]>(() => {
+    const comps: Record<string, { n: number; proceso: number }> = {}
+    solicitudes.forEach(s => {
+      if (s.tipo !== "comprobacion" || !s.anticipo_ref) return
+      const c = comps[s.anticipo_ref] || (comps[s.anticipo_ref] = { n: 0, proceso: 0 })
+      if (s.status !== "rechazado") c.n++
+      if (["solicitado", "autorizado", "validado"].includes(s.status)) c.proceso++
+    })
+    return solicitudes.filter(s =>
+      s.tipo === "anticipo" && parseFloat(s.saldo_pendiente) > 0 && ["liberado", "parcial"].includes(s.status)
+    ).map(s => {
+      const u = usuarios.find(x => x.id === s.usuario_id)
+      const cid = u?.centro_id || s.centro_id || null
+      const c = cid ? centros.find((x: any) => x.id === cid) : null
+      return {
+        id: s.id, usuarioId: s.usuario_id, nombre: u?.nombre || "—", iniciales: u?.iniciales || "??", numero: u?.numero_empleado || "",
+        areaId: String(cid || "SIN_CENTRO"), area: c?.nombre || (cid ? `Centro ${cid}` : "Sin centro"), depto: c?.depto || "",
+        fecha: s.fecha, dias: Math.max(0, Math.floor((Date.now() - new Date(s.fecha).getTime()) / 86400000)),
+        monto: parseFloat(s.monto) || 0, saldo: parseFloat(s.saldo_pendiente) || 0, concepto: s.concepto || "", status: s.status,
+        saldoInicial: s.origen === "saldo_inicial", referencia: s.anticipo_ref_externo || "",
+        comprobaciones: comps[s.id]?.n || 0, enProceso: comps[s.id]?.proceso || 0,
+      }
+    }).sort((a, b) => b.dias - a.dias)
+  }, [solicitudes, usuarios, centros])
+
+  // ── Anticipos sin comprobar por área (centro de beneficio del empleado) ──
+  const sinComprobarPorArea = useMemo(() => {
+    const map: Record<string, { id: string; area: string; depto: string; saldo: number; items: Pendiente[]; personas: Set<string>; maxDias: number; sinEnviar: number }> = {}
+    pendientes.forEach(p => {
+      const a = map[p.areaId] || (map[p.areaId] = { id: p.areaId, area: p.area, depto: p.depto, saldo: 0, items: [], personas: new Set(), maxDias: 0, sinEnviar: 0 })
+      a.saldo += p.saldo; a.items.push(p); a.personas.add(p.usuarioId)
+      if (p.dias > a.maxDias) a.maxDias = p.dias
+      if (!p.enProceso) a.sinEnviar++
+    })
+    return Object.values(map).sort((a, b) => b.saldo - a.saldo)
+  }, [pendientes])
+
+  const exportarSinComprobar = () => {
+    const filas = sinComprobarPorArea.flatMap(a => a.items.map(p => [
+      a.id === "SIN_CENTRO" ? "" : a.id, a.area, a.depto, p.numero, p.nombre, p.id, p.referencia, String(p.fecha).slice(0, 10), p.dias,
+      p.concepto, p.monto.toFixed(2), p.saldo.toFixed(2), p.enProceso ? "En revisión" : p.comprobaciones ? "Parcial" : "Sin enviar",
+    ]))
+    descargarCSV(`anticipos_sin_comprobar_por_area_${new Date().toISOString().slice(0, 10)}.csv`, aCSV([
+      ["Centro", "Área", "Departamento", "No. empleado", "Empleado", "Anticipo", "Referencia", "Fecha", "Días", "Concepto", "Entregado", "Saldo por comprobar", "Comprobación"],
+      ...filas,
+    ], [0, 3, 6]))
+  }
+
   // ── Top deudores (con filtro por bucket de antigüedad opcional) ───────
   const topDeudores = useMemo(() => {
     const buckets: Record<string, [number,number]> = {
@@ -220,7 +321,7 @@ export default function ReportesPage() {
       "60+ días":   [61,9999],
     }
     const rango = bucketSel ? buckets[bucketSel] : null
-    const map: Record<string, {nombre:string,iniciales:string,saldo:number,count:number,maxDias:number}> = {}
+    const map: Record<string, {id:string,nombre:string,iniciales:string,saldo:number,count:number,maxDias:number}> = {}
     solicitudes.filter(s =>
       s.tipo==="anticipo" &&
       parseFloat(s.saldo_pendiente)>0 &&
@@ -231,7 +332,7 @@ export default function ReportesPage() {
       if (rango && (dias < rango[0] || dias > rango[1])) return
       const u = usuarios.find(u => u.id === s.usuario_id)
       if (!map[s.usuario_id]) map[s.usuario_id] = {
-        nombre:u?.nombre||"—", iniciales:u?.iniciales||"??",
+        id:s.usuario_id, nombre:u?.nombre||"—", iniciales:u?.iniciales||"??",
         saldo:0, count:0, maxDias:0,
       }
       map[s.usuario_id].saldo += parseFloat(s.saldo_pendiente)||0
@@ -266,6 +367,7 @@ export default function ReportesPage() {
     { id:"cuenta",    label:"Por cuenta",    icon: BookOpen },
     { id:"usuario",   label:"Por usuario",   icon: User },
     { id:"antiguedad",label:"Antigüedad",    icon: Clock },
+    { id:"sincomprobar",label:"Sin comprobar por área", icon: Hourglass },
   ]
 
   if (loading) return (
@@ -702,9 +804,16 @@ export default function ReportesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {topDeudores.map((d:any,i:number)=>(
-                    <tr key={d.nombre+i}>
-                      <td className="cell-sub" style={{fontWeight:700,color:"var(--text-3)",width:32}}>{i+1}</td>
+                  {topDeudores.map((d:any,i:number)=>{
+                    const abierto = deudorAbierto === d.id
+                    const rango = bucketSel ? ({ "0-15 días":[0,15], "16-30 días":[16,30], "31-60 días":[31,60], "60+ días":[61,99999] } as Record<string, number[]>)[bucketSel] : null
+                    const suyos = pendientes.filter(p => p.usuarioId === d.id && (!rango || (p.dias >= rango[0] && p.dias <= rango[1])))
+                    return [
+                    <tr key={d.id} style={{cursor:"pointer"}} aria-expanded={abierto} title="Ver sus anticipos pendientes"
+                      onClick={()=>setDeudorAbierto(abierto ? null : d.id)}>
+                      <td className="cell-sub" style={{fontWeight:700,color:"var(--text-3)",width:46,whiteSpace:"nowrap"}}>
+                        {abierto ? <ChevronDown size={13} strokeWidth={2} style={{verticalAlign:"-2px"}}/> : <ChevronRight size={13} strokeWidth={2} style={{verticalAlign:"-2px"}}/>} {i+1}
+                      </td>
                       <td className="cell-title">
                         <div style={{display:"flex",alignItems:"center",gap:8}}>
                           <div style={{width:24,height:24,borderRadius:"50%",background:"var(--surface-2)",border:"1px solid var(--border)",display:"grid",placeItems:"center",fontSize:9,fontWeight:700}}>
@@ -731,12 +840,103 @@ export default function ReportesPage() {
                           <div style={{height:"100%",width:`${(d.saldo/maxDeudor*100).toFixed(0)}%`,background:"var(--warn)",borderRadius:2}}/>
                         </div>
                       </td>
-                    </tr>
-                  ))}
+                    </tr>,
+                    abierto && (
+                      <tr key={d.id+"-detalle"}>
+                        <td colSpan={6} style={{padding:0,overflowX:"auto"}}>
+                          <ListaAnticipos items={suyos} abrir={abrirSolicitud}/>
+                        </td>
+                      </tr>
+                    ),
+                  ]})}
                 </tbody>
               </table>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ANTICIPOS SIN COMPROBAR POR ÁREA */}
+      {tab==="sincomprobar" && (
+        <div style={{display:"flex",flexDirection:"column",gap:16}}>
+          <div className="card" style={{padding:12,display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}>
+            <span style={{fontSize:13,color:"var(--text-2)"}}>
+              Anticipos ya pagados que siguen con saldo, al día de hoy. No depende del año elegido arriba.
+            </span>
+            <span style={{marginLeft:"auto",fontSize:12,color:"var(--text-3)"}}>
+              {pendientes.length} anticipos · {new Set(pendientes.map(p=>p.usuarioId)).size} personas · <strong style={{color:"var(--warn)"}}>{fmtMXN(pendientes.reduce((a,p)=>a+p.saldo,0))}</strong>
+            </span>
+            <button className="btn sm" onClick={exportarSinComprobar} disabled={!pendientes.length}><Download size={14} strokeWidth={2}/> Exportar CSV</button>
+          </div>
+
+          {sinComprobarPorArea.length === 0 ? (
+            <div className="card" style={{padding:40,textAlign:"center",color:"var(--text-3)",fontSize:13}}>No hay anticipos pendientes de comprobar</div>
+          ) : (
+            <>
+              <div className="card">
+                <div className="card-title" style={{marginBottom:16}}>Saldo por comprobar por área</div>
+                <ResponsiveContainer width="100%" height={Math.max(160, Math.min(sinComprobarPorArea.length, 10) * 34 + 30)}>
+                  <BarChart data={sinComprobarPorArea.slice(0,10)} layout="vertical" margin={{left:0}}>
+                    <XAxis type="number" tick={axisTick} axisLine={false} tickLine={false} tickFormatter={v=>`$${(v/1000).toFixed(0)}k`}/>
+                    <YAxis type="category" dataKey="area" tick={axisTick} axisLine={false} tickLine={false} width={150}/>
+                    <Tooltip content={<ChartTooltip formatter={fmtMXN}/>} cursor={barCursor}/>
+                    <Bar dataKey="saldo" name="Saldo por comprobar" fill="var(--warn)" radius={barRadius} maxBarSize={22}/>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="card" style={{padding:0,overflow:"auto"}}>
+                <table className="t cards" style={{minWidth:760}}>
+                  <thead>
+                    <tr>
+                      <th>Área</th><th className="num">Personas</th><th className="num">Anticipos</th>
+                      <th className="num">Sin comprobación en revisión</th><th className="num">Días máx.</th><th className="num">Saldo por comprobar</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sinComprobarPorArea.map(a => {
+                      const abierta = areaAbierta === a.id
+                      return [
+                        <tr key={a.id} style={{cursor:"pointer"}} aria-expanded={abierta} title="Ver los anticipos de esta área" onClick={()=>setAreaAbierta(abierta ? null : a.id)}>
+                          <td className="cell-title">
+                            <div style={{display:"flex",alignItems:"center",gap:8}}>
+                              {abierta ? <ChevronDown size={14} strokeWidth={2}/> : <ChevronRight size={14} strokeWidth={2}/>}
+                              <div>
+                                <div style={{fontWeight:600}}>{a.area}</div>
+                                <div style={{fontSize:11.5,color:"var(--text-3)"}}>{[a.id !== "SIN_CENTRO" ? a.id : "", a.depto].filter(Boolean).join(" · ")}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="num" data-label="Personas">{a.personas.size}</td>
+                          <td className="num" data-label="Anticipos">{a.items.length}</td>
+                          <td className="num" data-label="Sin comprobación en revisión" style={{color:a.sinEnviar?"var(--danger)":"var(--text-3)",fontWeight:a.sinEnviar?600:400}}>{a.sinEnviar}</td>
+                          <td className="num" data-label="Días máx."><span style={{fontWeight:600,color:colorDias(a.maxDias)}}>{a.maxDias}d</span></td>
+                          <td className="num cell-amount" data-label="Saldo por comprobar" style={{fontWeight:600,color:"var(--warn)"}}>{fmtMXN(a.saldo)}</td>
+                        </tr>,
+                        abierta && (
+                          <tr key={a.id+"-detalle"}>
+                            <td colSpan={6} style={{padding:0,overflowX:"auto"}}>
+                              <ListaAnticipos items={a.items} conPersona abrir={abrirSolicitud}/>
+                            </td>
+                          </tr>
+                        ),
+                      ]
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr style={{fontWeight:700,borderTop:"2px solid var(--border)"}}>
+                      <td style={{padding:"10px 12px"}}>Total</td>
+                      <td className="num">{new Set(pendientes.map(p=>p.usuarioId)).size}</td>
+                      <td className="num">{pendientes.length}</td>
+                      <td className="num">{pendientes.filter(p=>!p.enProceso).length}</td>
+                      <td></td>
+                      <td className="num" style={{color:"var(--warn)"}}>{fmtMXN(pendientes.reduce((a,p)=>a+p.saldo,0))}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </>
+          )}
         </div>
       )}
     </>
