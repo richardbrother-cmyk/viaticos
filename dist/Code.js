@@ -393,6 +393,12 @@ var App = (() => {
         if (despues.id !== antes.id) return false;
         if (despues.numero_empleado && c.store.rows("usuarios").some((u) => u.id !== antes.id && String(u.numero_empleado || "").trim() === String(despues.numero_empleado).trim()))
           throw new ErrorApp(`Ya existe un usuario con el n\xFAmero de empleado ${despues.numero_empleado}`, "23505");
+        if (despues.correo && String(despues.correo).toLowerCase() !== String(antes.correo || "").toLowerCase()) {
+          const correo = String(despues.correo).trim().toLowerCase();
+          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new ErrorApp("El correo no es v\xE1lido", "23514");
+          if (c.store.rows("usuarios").some((u) => u.id !== antes.id && String(u.correo || "").toLowerCase() === correo))
+            throw new ErrorApp("Ya existe un usuario con ese correo", "23505");
+        }
         if (despues.divisiones_admin) {
           if (despues.rol !== "admin" && despues.rol !== "demo") return false;
           const validas = new Set(c.store.rows("divisiones").map((d) => String(d.codigo)));

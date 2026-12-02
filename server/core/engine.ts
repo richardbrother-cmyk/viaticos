@@ -167,6 +167,13 @@ const Reglas = {
       // El número de empleado no se repite
       if (despues.numero_empleado && c.store.rows("usuarios").some(u => u.id !== antes.id && String(u.numero_empleado || "").trim() === String(despues.numero_empleado).trim()))
         throw new ErrorApp(`Ya existe un usuario con el número de empleado ${despues.numero_empleado}`, "23505")
+      // El correo es la llave de entrada: válido y sin repetir
+      if (despues.correo && String(despues.correo).toLowerCase() !== String(antes.correo || "").toLowerCase()) {
+        const correo = String(despues.correo).trim().toLowerCase()
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new ErrorApp("El correo no es válido", "23514")
+        if (c.store.rows("usuarios").some(u => u.id !== antes.id && String(u.correo || "").toLowerCase() === correo))
+          throw new ErrorApp("Ya existe un usuario con ese correo", "23505")
+      }
       // Las divisiones asignadas solo tienen sentido en un administrador, y deben existir
       if (despues.divisiones_admin) {
         if (despues.rol !== "admin" && despues.rol !== "demo") return false

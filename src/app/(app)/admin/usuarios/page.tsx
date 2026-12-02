@@ -59,12 +59,16 @@ export default function AdminUsuariosPage() {
   const guardar = async () => {
     if (!editando) return
     if (!editando.centro_id) { showToast("⚠ Debe asignar un Centro de beneficio al usuario"); return }
+    // Quien no tenía correo puede recibir uno (y entonces ya nadie le administra) o seguir administrado
+    const correoNuevo = String(editando.correoNuevo || "").trim().toLowerCase()
+    if (!editando.correo && correoNuevo && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correoNuevo)) { showToast("⚠ El correo no es válido"); return }
+    if (!editando.correo && !correoNuevo && !editando.administrado_por) { showToast("⚠ Escribe su correo o elige quién administra sus viáticos"); return }
     setGuardando(true)
     const sb = createClient()
     const row = {
       nombre:editando.nombre, rol:editando.rol, numero_empleado:(editando.numero_empleado||"").trim()||null,
       centro_id:editando.centro_id||null, gerente_id:editando.gerente_id||null,
-      ...(!editando.correo ? { administrado_por: editando.administrado_por || null } : {}),
+      ...(!editando.correo ? (correoNuevo ? { correo: correoNuevo, administrado_por: null } : { administrado_por: editando.administrado_por || null }) : {}),
       acceso_polizas: !!editando.correo && editando.acceso_polizas === true,
       ver_todo: !!editando.correo && editando.ver_todo === true,
       divisiones_admin: editando.rol === "admin" ? (editando.divisiones_admin || null) : null,
@@ -213,12 +217,19 @@ export default function AdminUsuariosPage() {
               <input className="input" type="email" value={editando.correo} disabled/>
             </FormField>
           ) : (
+            <>
             <FormField label="Quién administra sus viáticos">
-              <select className="select" value={editando.administrado_por||""} onChange={e=>setEditando({...editando,administrado_por:e.target.value||null})}>
-                <option value="">— Nadie —</option>
+              <select className="select" value={editando.correoNuevo ? "" : (editando.administrado_por||"")} disabled={!!editando.correoNuevo} onChange={e=>setEditando({...editando,administrado_por:e.target.value||null})}>
+                <option value="">— Nadie (tiene correo propio) —</option>
                 {usuarios.filter(u=>u.correo&&u.id!==editando.id).map((u:any)=><option key={u.id} value={u.id}>{u.nombre}</option>)}
               </select>
             </FormField>
+            <FormField label="Correo de Google de la organización">
+              <input className="input" type="email" placeholder="Si ya tiene correo, escríbelo aquí" value={editando.correoNuevo||""}
+                onChange={e=>setEditando({...editando,correoNuevo:e.target.value,...(e.target.value.trim()?{administrado_por:null}:{})})}/>
+              <div style={{fontSize:11,color:"var(--text-3)",marginTop:4}}>Al guardar con correo, la persona entra con su propia cuenta y deja de ser administrada. Después podrás cambiar su rol y permisos.</div>
+            </FormField>
+            </>
           )}
           <FormField label="Rol">
             <select className="select" value={editando.rol} disabled={!editando.correo} onChange={e=>setEditando({...editando,rol:e.target.value})}>

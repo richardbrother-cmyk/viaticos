@@ -514,3 +514,16 @@ describe("comprobación que rebasa el anticipo", () => {
     expect(q({ table: "solicitudes", op: "update", values: { excedente_de: "OTRA" }, filters: [eq("id", "REE-X")] }).error).toBeTruthy()
   })
 })
+
+describe("dar correo a quien era administrado", () => {
+  it("administración le pone correo y deja de ser administrado; no acepta correos repetidos ni inválidos", () => {
+    como("admin")
+    const upd = (values: any) => q({ table: "usuarios", op: "update", values, filters: [eq("id", "oscar")] })
+    expect(upd({ correo: "usuario@demo.test", administrado_por: null }).error.message).toMatch(/Ya existe/)
+    expect(upd({ correo: "no-es-correo", administrado_por: null }).error.message).toMatch(/no es válido/)
+    expect(upd({ correo: "oscar@demo.test" }).error).toBeTruthy() // no puede tener correo y seguir administrado
+    expect(upd({ correo: "oscar@demo.test", administrado_por: null }).error).toBeNull()
+    como("oscar"); expect(llamar("boot").usuario.nombre).toBe("Óscar López")
+    como("tesoreria"); expect(llamar("boot").administrados).toEqual([])
+  })
+})
