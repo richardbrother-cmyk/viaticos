@@ -1,9 +1,13 @@
 "use client"
 import type { LucideIcon } from "lucide-react"
-import { BarChart3, Building2, BookOpen, User, Clock, FileX, Calendar, ChevronDown, ChevronRight, ExternalLink, Download, Hourglass, ReceiptText, Timer, PencilLine } from "lucide-react"
+import { BarChart3, Building2, BookOpen, User, Clock, FileX, Calendar, ChevronDown, ChevronRight, ExternalLink, Download, Hourglass, ReceiptText, Timer, PencilLine, UserCheck, Ban, DatabaseZap } from "lucide-react"
 import { EstadoCuenta } from "@/components/reportes/EstadoCuenta"
 import { TiemposFlujo } from "@/components/reportes/TiemposFlujo"
 import { CorreccionesCuenta } from "@/components/reportes/CorreccionesCuenta"
+import { PendientesResponsable } from "@/components/reportes/PendientesResponsable"
+import { Rechazos } from "@/components/reportes/Rechazos"
+import { CapturaSap } from "@/components/reportes/CapturaSap"
+import { useUsuario } from "@/lib/UsuarioContext"
 import { useRouter } from "next/navigation"
 import { aCSV, descargarCSV } from "@/lib/csv"
 import { useState, useEffect, useMemo } from "react"
@@ -21,7 +25,7 @@ const SERIES = { anticipos: "Anticipos", reembolsos: "Reembolsos", comprobacione
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"]
 const MESES_LARGOS = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"]
 
-type Tab = "resumen" | "antiguedad" | "area" | "cuenta" | "usuario" | "sincomprobar" | "estadocuenta" | "tiempos" | "correcciones"
+type Tab = "resumen" | "antiguedad" | "area" | "cuenta" | "usuario" | "sincomprobar" | "estadocuenta" | "tiempos" | "correcciones" | "pendientes" | "rechazos" | "captura"
 
 /** Un anticipo ya pagado que todavía tiene saldo por comprobar. */
 interface Pendiente {
@@ -75,6 +79,8 @@ export default function ReportesPage() {
   const [filtroArea, setFiltroArea] = useState<string>("todos")
   const [bucketSel,  setBucketSel]  = useState<string | null>(null)  // bucket name for antiguedad filter
   const router = useRouter()
+  const yo = useUsuario() as { rol: string; acceso_polizas?: boolean }
+  const veCaptura = ["admin", "demo", "contador"].includes(yo.rol) || yo.acceso_polizas === true
   const abrirSolicitud = (id: string) => router.push(`/solicitudes/${id}`)
   const [deudorAbierto, setDeudorAbierto] = useState<string | null>(null)
   const [areaAbierta,   setAreaAbierta]   = useState<string | null>(null)
@@ -374,6 +380,10 @@ export default function ReportesPage() {
     { id:"estadocuenta",label:"Estado de cuenta", icon: ReceiptText },
     { id:"tiempos",   label:"Tiempos del flujo", icon: Timer },
     { id:"correcciones",label:"Correcciones de cuenta", icon: PencilLine },
+    { id:"pendientes",label:"Pendientes por responsable", icon: UserCheck },
+    { id:"rechazos",  label:"Rechazos y devoluciones", icon: Ban },
+    // Solo para quien trabaja con pólizas
+    ...(veCaptura ? [{ id:"captura" as Tab, label:"Captura en SAP", icon: DatabaseZap }] : []),
   ]
 
   if (loading) return (
@@ -949,6 +959,9 @@ export default function ReportesPage() {
       {tab==="estadocuenta" && <EstadoCuenta/>}
       {tab==="tiempos" && <TiemposFlujo anio={anio}/>}
       {tab==="correcciones" && <CorreccionesCuenta anio={anio}/>}
+      {tab==="pendientes" && <PendientesResponsable/>}
+      {tab==="rechazos" && <Rechazos anio={anio}/>}
+      {tab==="captura" && veCaptura && <CapturaSap anio={anio}/>}
     </>
   )
 }

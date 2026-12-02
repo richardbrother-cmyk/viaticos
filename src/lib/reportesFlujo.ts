@@ -1,3 +1,4 @@
+import { adminsPara } from "../../server/core/negocio"
 // Cálculos de los reportes que salen de la bitácora: tiempos del flujo y
 // correcciones de cuenta contable. Sin dependencias de pantalla.
 
@@ -71,4 +72,50 @@ export function leerCorreccion(e: EventoBit): Correccion {
   if (!m) return { ...base, emisor: "", de: "", a: "" }
   const limpia = (cuenta: string, nombre: string) => `${cuenta}${nombre ? " " + nombre.replace(/\s*·\s*capturado por.*$/, "").trim() : ""}`.trim()
   return { ...base, emisor: m[1].trim(), de: limpia(m[2], m[3]), a: limpia(m[4], m[5]) }
+}
+
+// ── Pendientes por responsable ───────────────────────────────────────────────
+
+export interface UsuarioMin { id: string; nombre: string; rol: string; activo?: boolean; gerente_id?: string | null; division?: string | null; divisiones_admin?: string | null; administrado_por?: string | null }
+export interface SolicitudMinP { id: string; tipo: string; status: string; monto: number; usuario_id: string; fecha: string; concepto?: string | null }
+export interface PendienteResp {
+  solicitud: SolicitudMinP; paso: string; responsables: string[]; desde: string; dias: number
+}
+
+const PASO: Record<string, string> = {
+  solicitado: "Autorizar (gerente)", autorizado: "Validar (administración)", validado: "Pagar (tesorería)", devuelto: "Corregir y reenviar (solicitante)",
+}
+
+/**
+ * Para cada solicitud detenida, a quién le toca moverla y desde cuándo espera.
+ * Sigue las mismas reglas que los avisos: gerente directo; si no tiene (o es quien
+ * capturó), administración de su división; después administración y tesorería.
+ */
+export function pendientesPorResponsable(solicitudes: SolicitudMinP[], usuarios: UsuarioMin[], ultimoEvento: Record<string, string>, ahora = Date.now()): PendienteResp[] {
+  const porId = new Map(usuarios.map(u => [u.id, u]))
+  const activos = usuarios.filter(u => u.activo !== false)
+  const admins = activos.filter(u => u.rol === "admin"), tesoreria = activos.filter(u => u.rol === "tesoreria")
+  return solicitudes.filter(s => PASO[s.status]).map(s => {
+    const dueno = porId.get(s.usuario_id)
+    let responsables: string[]
+    if (s.status === "devuelto") responsables = [dueno?.administrado_por || s.usuario_id]
+    else if (s.status === "validado") responsables = tesoreria.map(u => u.id)
+    else {
+      const adminsDiv = adminsPara(admins, dueno?.division).map(u => u.id)
+      const g = dueno?.gerente_id ? porId.get(dueno.gerente_id) : undefined
+      const gerenteValido = g && g.activo !== false && g.id !== dueno?.administrado_por
+      responsables = s.status === "solicitado" && gerenteValido ? [g!.id] : adminsDiv.filter(id => id !== s.usuario_id)
+    }
+    const desde = ultimoEvento[s.id] || s.fecha
+    return { solicitud: s, paso: PASO[s.status], responsables, desde, dias: Math.max(0, (ahora - new Date(desde).getTime()) / DIA) }
+  }).sort((a, b) => b.dias - a.dias)
+}
+
+// ── Rechazos y devoluciones ──────────────────────────────────────────────────
+export interface Rechazo { solicitudId: string; ts: string; por: string; tipo: "Rechazada" | "Devuelta"; motivo: string }
+
+export function leerRechazo(e: EventoBit): Rechazo {
+  const d = String(e.detalle || "").replace(/\s*·\s*capturado por.*$/, "")
+  const i = d.indexOf(":")
+  return { solicitudId: e.solicitud_id, ts: e.ts, por: e.usuario_id, tipo: e.accion === "devuelto" ? "Devuelta" : "Rechazada", motivo: (i >= 0 ? d.slice(i + 1) : d).trim() }
 }

@@ -148,3 +148,20 @@ export function agruparPorPoliza(lineas: PolizaLinea[]) {
   }))
 }
 
+
+/** Convierte una fila de solicitudes (con sus comprobantes y partidas anidados) al formato que usa generarPolizas. */
+export function aSolicitudPoliza(s: any): Solicitud {
+  return {
+    id: s.id, tipo: s.tipo, concepto: s.concepto, usuario: s.usuario_id,
+    monto: parseFloat(s.monto) || 0, fecha: new Date(s.fecha),
+    status: s.status, saldoPendiente: parseFloat(s.saldo_pendiente) || 0,
+    anticipoRef: s.anticipo_ref, notas: s.notas,
+    esCierre: !!(s.notas && s.notas.includes("CIERRE_DEPOSITO")),
+    saldoInicial: s.origen === "saldo_inicial",
+    cfdi: (s.cfdi || []).map((c: any) => ({
+      uuid: c.uuid, emisor: c.emisor, concepto: c.concepto, total: parseFloat(c.total) || 0, cuenta: c.cuenta,
+      archivoUrl: c.archivo_url, rfcEmisor: c.rfc_emisor, rfcReceptor: c.rfc_receptor,
+    })),
+    items: (s.items || []).map((i: any) => ({ cuenta: i.cuenta, desc: i.descripcion, monto: parseFloat(i.monto) || 0 })),
+  } as Solicitud
+}
