@@ -6,6 +6,7 @@ import { fmtMXN, fmtFecha } from "@/lib/format"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { registrarPaso } from "@/lib/notify"
 import { sesion } from "@/lib/sesion"
+import { recalcularAnticipo } from "@/lib/anticipos"
 import { adminCubre, divisionesDe } from "../../../../../server/core/negocio"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { CheckCircle2, Check, RefreshCw, Inbox, Banknote, Clock } from "lucide-react"
@@ -33,7 +34,7 @@ export default function AdminValidarPage() {
     setUserId(user.id)
     const [solRes, usrRes] = await Promise.all([
       sb.from("solicitudes")
-        .select("id,tipo,concepto,monto,fecha,status,usuario_id,saldo_pendiente")
+        .select("id,tipo,concepto,monto,fecha,status,usuario_id,saldo_pendiente,anticipo_ref")
         .eq("status","autorizado")
         .order("fecha",{ascending:true}),
       sb.from("usuarios").select("id,nombre,iniciales,rol,activo,gerente_id,administrado_por,division,divisiones_admin"),
@@ -47,7 +48,7 @@ export default function AdminValidarPage() {
     setSolicitudes((solRes.data||[]).filter((s:any)=>adminCubre(yoRow, map[s.usuario_id]?.division)).map((s:any)=>({
       id:s.id,tipo:s.tipo,concepto:s.concepto,usuario:s.usuario_id,
       monto:parseFloat(s.monto)||0,fecha:new Date(s.fecha),
-      status:s.status,saldoPendiente:parseFloat(s.saldo_pendiente)||0,cfdi:[],
+      status:s.status,saldoPendiente:parseFloat(s.saldo_pendiente)||0,anticipoRef:s.anticipo_ref,cfdi:[],
     })))
     setLoading(false)
   },[])
@@ -93,6 +94,8 @@ export default function AdminValidarPage() {
       })
       .eq("id",id)
     if (error) { setProcesando(null); await load(); return }
+    // Una comprobación rechazada deja de contar: el anticipo recupera ese saldo
+    if (newStatus === "rechazado" && esComp && s.anticipoRef) await recalcularAnticipo(s.anticipoRef)
 
     const registro = registrarPaso(id, esComp ? "devuelto" : "rechazado", `${esComp?"Devuelto para corrección":"Rechazado"} por admin: ${texto}`, [
       { ids: [s.usuario], tipo: "rechazo", ruta: `/solicitudes/${id}`,

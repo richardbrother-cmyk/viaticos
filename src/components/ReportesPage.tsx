@@ -1,6 +1,9 @@
 "use client"
 import type { LucideIcon } from "lucide-react"
-import { BarChart3, Building2, BookOpen, User, Clock, FileX, Calendar, ChevronDown, ChevronRight, ExternalLink, Download, Hourglass } from "lucide-react"
+import { BarChart3, Building2, BookOpen, User, Clock, FileX, Calendar, ChevronDown, ChevronRight, ExternalLink, Download, Hourglass, ReceiptText, Timer, PencilLine } from "lucide-react"
+import { EstadoCuenta } from "@/components/reportes/EstadoCuenta"
+import { TiemposFlujo } from "@/components/reportes/TiemposFlujo"
+import { CorreccionesCuenta } from "@/components/reportes/CorreccionesCuenta"
 import { useRouter } from "next/navigation"
 import { aCSV, descargarCSV } from "@/lib/csv"
 import { useState, useEffect, useMemo } from "react"
@@ -18,7 +21,7 @@ const SERIES = { anticipos: "Anticipos", reembolsos: "Reembolsos", comprobacione
 const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"]
 const MESES_LARGOS = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"]
 
-type Tab = "resumen" | "antiguedad" | "area" | "cuenta" | "usuario" | "sincomprobar"
+type Tab = "resumen" | "antiguedad" | "area" | "cuenta" | "usuario" | "sincomprobar" | "estadocuenta" | "tiempos" | "correcciones"
 
 /** Un anticipo ya pagado que todavía tiene saldo por comprobar. */
 interface Pendiente {
@@ -368,6 +371,9 @@ export default function ReportesPage() {
     { id:"usuario",   label:"Por usuario",   icon: User },
     { id:"antiguedad",label:"Antigüedad",    icon: Clock },
     { id:"sincomprobar",label:"Sin comprobar por área", icon: Hourglass },
+    { id:"estadocuenta",label:"Estado de cuenta", icon: ReceiptText },
+    { id:"tiempos",   label:"Tiempos del flujo", icon: Timer },
+    { id:"correcciones",label:"Correcciones de cuenta", icon: PencilLine },
   ]
 
   if (loading) return (
@@ -939,6 +945,10 @@ export default function ReportesPage() {
           )}
         </div>
       )}
+
+      {tab==="estadocuenta" && <EstadoCuenta/>}
+      {tab==="tiempos" && <TiemposFlujo anio={anio}/>}
+      {tab==="correcciones" && <CorreccionesCuenta anio={anio}/>}
     </>
   )
 }

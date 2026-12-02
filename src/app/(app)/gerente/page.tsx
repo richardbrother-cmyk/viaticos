@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client"
 import { fmtMXN, fmtFecha } from "@/lib/format"
 import { registrarPaso } from "@/lib/notify"
 import { sesion } from "@/lib/sesion"
+import { recalcularAnticipo } from "@/lib/anticipos"
 import { adminsPara, adminCubre, divisionesDe } from "../../../../server/core/negocio"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
@@ -46,7 +47,7 @@ export default function GerenteBandejaPage() {
     setUsuarios(usrMap)
 
     let query = sb.from("solicitudes")
-      .select("id, tipo, concepto, monto, fecha, status, usuario_id, saldo_pendiente")
+      .select("id, tipo, concepto, monto, fecha, status, usuario_id, saldo_pendiente, anticipo_ref")
       .eq("status", "solicitado")
       .order("fecha", { ascending: true })
 
@@ -66,7 +67,7 @@ export default function GerenteBandejaPage() {
     const mapped: Solicitud[] = visibles.map((s: any) => ({
       id: s.id, tipo: s.tipo, concepto: s.concepto, usuario: s.usuario_id,
       monto: parseFloat(s.monto) || 0, fecha: new Date(s.fecha),
-      status: s.status, saldoPendiente: parseFloat(s.saldo_pendiente) || 0, cfdi: [],
+      status: s.status, saldoPendiente: parseFloat(s.saldo_pendiente) || 0, anticipoRef: s.anticipo_ref, cfdi: [],
     }))
     setSolicitudes(mapped)
     setLoading(false)
@@ -115,6 +116,8 @@ export default function GerenteBandejaPage() {
       })
       .eq("id", id)
     if (error) { setProcesando(null); await loadPendientes(); return }
+    // Una comprobación rechazada deja de contar: el anticipo recupera ese saldo
+    if (newStatus === "rechazado" && s.tipo === "comprobacion" && s.anticipoRef) await recalcularAnticipo(s.anticipoRef)
 
     const registro = registrarPaso(id, newStatus, (s.tipo === "comprobacion" ? "Devuelto para corrección: " : "Rechazado: ") + motivo, [
       { ids: [s.usuario], tipo: "rechazo", ruta: `/solicitudes/${id}`,
