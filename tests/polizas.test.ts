@@ -53,3 +53,25 @@ describe("pólizas: cuenta del deudor", () => {
     expect(generarPolizas(todas, usuarios, centros, [], { ...filtros, grupo: "gastos" })[0].poliza).toBe("POL-0001")
   })
 })
+
+describe("pólizas: excedente y división", () => {
+  const us: any[] = [...usuarios, { id: "u3", numeroEmpleado: "900", nombre: "Otra División", centro: "CB-1", division: "4106" }]
+  it("resta del gasto lo que rebasó la tolerancia y la póliza sigue cuadrada", () => {
+    const l = generarPolizas([sol({ id: "CMP-1", tipo: "comprobacion", usuario: "uuid-largo-1", monto: 1000, status: "validado", anticipoRef: "ANT-1",
+      excedenteNoReconocido: 150, cfdi: [{ cuenta: "6001", total: 900, concepto: "Hotel" }, { cuenta: "6002", total: 350, concepto: "Comida" }] })] as any, us, centros, [], filtros)
+    expect(l.map(x => [x.cuenta, x.debe, x.haber])).toEqual([["6001", 900, 0], ["6002", 350, 0], ["6001", 0, 150], ["6000000", 0, 1100]])
+    expect(l.reduce((a, x) => a + x.debe - x.haber, 0)).toBe(0)
+  })
+  it("el reembolso por excedente no genera póliza propia", () => {
+    expect(generarPolizas([sol({ id: "REE-9X", tipo: "reembolso", usuario: "uuid-largo-1", monto: 100, status: "comprobado", excedenteDe: "CMP-1" })] as any, us, centros, [], filtros)).toEqual([])
+  })
+  it("filtra por la división de la persona", () => {
+    const todas = [
+      sol({ id: "ANT-A", tipo: "anticipo", usuario: "uuid-largo-1", monto: 100, status: "liberado" }),
+      sol({ id: "ANT-B", tipo: "anticipo", usuario: "u3", monto: 200, status: "liberado" }),
+    ] as any
+    const folios = (division?: string) => [...new Set(generarPolizas(todas, us, centros, [], { ...filtros, division }).map(x => x.folio))]
+    expect(folios()).toEqual(["ANT-A", "ANT-B"]); expect(folios("todas")).toEqual(["ANT-A", "ANT-B"])
+    expect(folios("4106")).toEqual(["ANT-B"]); expect(folios("4105")).toEqual(["ANT-A"])
+  })
+})

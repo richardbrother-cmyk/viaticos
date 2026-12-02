@@ -76,6 +76,10 @@ export interface Solicitud {
   esCierre?: boolean
   /** Anticipo entregado antes de usar el sistema: su dispersión ya está contabilizada fuera */
   saldoInicial?: boolean
+  /** Reembolso generado por el excedente de esta comprobación (folio de la comprobación). */
+  excedenteDe?: string | null
+  excedenteAFavor?: number
+  excedenteNoReconocido?: number
   comprobantes?: number
   centroId?: string | null
   cfdi?: CfdItem[]

@@ -24,5 +24,11 @@ export async function getDiasMaxFactura(): Promise<number> {
   return Number.isFinite(n) && n > 0 ? n : 30
 }
 
+/** Porcentaje del anticipo que se reembolsa cuando la comprobación lo rebasa. */
+export async function getToleranciaPct(): Promise<number> {
+  const { leerToleranciaPct } = await import("../../server/core/negocio")
+  return leerToleranciaPct(await getAjuste("tolerancia_comprobacion_pct", "10"))
+}
+
 export function clearAjustesCache() { CACHE.clear() }
 

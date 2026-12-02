@@ -13,6 +13,8 @@ import { CompUploader } from "@/components/ui/CompUploader"
 import { useCatalogos } from "@/hooks/useCatalogos"
 import { isComidas } from "@/lib/cuentaComidas"
 import { normalizaCuentaAsync } from "@/lib/normalizaCuenta"
+import { getToleranciaPct } from "@/lib/ajustes"
+import { calcularExcedente, TOLERANCIA_PCT_DEFECTO } from "../../../../../server/core/negocio"
 import type { CfdItem, Solicitud } from "@/types"
 import { Suspense } from "react"
 import { SkeletonPage } from "@/components/ui/Skeleton"
@@ -34,6 +36,10 @@ function NuevaComprobacionInner() {
 
   const itemsValidos = items.filter(i => !i.duplicado)
   const total = itemsValidos.reduce((a, i) => a + (i.total || 0), 0)
+  const [pct, setPct] = useState(TOLERANCIA_PCT_DEFECTO)
+  useEffect(() => { getToleranciaPct().then(setPct) }, [])
+  // Si las facturas rebasan el saldo: se reembolsa hasta la tolerancia y el resto no se reconoce
+  const exc = anticipoSel ? calcularExcedente(total, anticipoSel.saldoPendiente || 0, anticipoSel.monto, pct) : null
 
   useEffect(() => {
     const sb = createClient()
@@ -77,14 +83,16 @@ function NuevaComprobacionInner() {
     const { data: { user } } = await sb.auth.getUser()
     if (!user) { router.push("/login"); return }
 
-    const nuevoSaldo = Math.max(0, anticipoSel.saldoPendiente - total)
+    const e = calcularExcedente(total, anticipoSel.saldoPendiente || 0, anticipoSel.monto, pct)
+    const nuevoSaldo = Math.max(0, anticipoSel.saldoPendiente - e.aplicado)
     const nuevoStatus = nuevoSaldo <= 0 ? "comprobado" : "parcial"
     const id = "CMP-" + new Date().getFullYear() + "-" + String(Date.now()).slice(-4)
 
     const { error } = await sb.from("solicitudes").insert({
       id, tipo: "comprobacion", concepto: `Comprobación de ${anticipoSel.id}`,
-      usuario_id: user.id, monto: total, status: "solicitado",
+      usuario_id: user.id, monto: e.aplicado, status: "solicitado",
       anticipo_ref: anticipoSel.id, saldo_pendiente: 0,
+      excedente_a_favor: e.aFavor, excedente_no_reconocido: e.noReconocido,
       comprobantes: itemsValidos.length, fecha: new Date().toISOString(),
     })
     if (error) { showToast("⚠ Error: " + error.message, false); setEnviando(false); return }
@@ -105,7 +113,9 @@ function NuevaComprobacionInner() {
 
     await sb.from("bitacora").insert({
       solicitud_id: id, accion: "solicitado", usuario_id: user.id,
-      detalle: `Comprobación ${fmtMXN(total)} del anticipo ${anticipoSel.id}`,
+      detalle: `Comprobación ${fmtMXN(total)} del anticipo ${anticipoSel.id}`
+        + (e.aFavor > 0 ? ` · excedente a favor ${fmtMXN(e.aFavor)}` : "")
+        + (e.noReconocido > 0 ? ` · no reconocido ${fmtMXN(e.noReconocido)} (rebasa la tolerancia de ${pct}%)` : ""),
       ts: new Date().toISOString(),
     })
 
@@ -260,6 +270,26 @@ function NuevaComprobacionInner() {
               </tr>
             </tfoot>
           </table>
+        </div>
+      )}
+
+      {exc && exc.excedente > 0 && (
+        <div className="card" role="status" style={{ borderColor: exc.noReconocido > 0 ? "var(--danger)" : "var(--warn)", display: "grid", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 600 }}>
+            <AlertTriangle size={16} strokeWidth={2} color={exc.noReconocido > 0 ? "var(--danger)" : "var(--warn)"}/>
+            Tus comprobantes rebasan el saldo del anticipo por {fmtMXN(exc.excedente)}
+          </div>
+          <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>
+            La empresa reembolsa la diferencia hasta {pct}% del anticipo ({fmtMXN(exc.tope)}). Lo que pase de ahí corre por tu cuenta.
+          </div>
+          <table className="t" style={{ fontSize: 12.5 }}>
+            <tbody>
+              <tr><td>Se aplica al anticipo</td><td className="num">{fmtMXN(exc.aplicado)}</td></tr>
+              <tr><td>Reembolso a tu favor</td><td className="num" style={{ color: "var(--ok, var(--accent))", fontWeight: 600 }}>{fmtMXN(exc.aFavor)}</td></tr>
+              {exc.noReconocido > 0 && <tr><td>No se reconoce (a tu cargo)</td><td className="num" style={{ color: "var(--danger)", fontWeight: 600 }}>{fmtMXN(exc.noReconocido)}</td></tr>}
+            </tbody>
+          </table>
+          {exc.aFavor > 0 && <div style={{ fontSize: 12, color: "var(--text-3)" }}>El reembolso se genera solo cuando Administración valide la comprobación, y Tesorería te lo deposita.</div>}
         </div>
       )}
 

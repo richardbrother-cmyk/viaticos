@@ -116,7 +116,7 @@ describe("reglas de acceso (equivalentes al RLS original)", () => {
     expect(q({ table: "cuentas_contables", op: "insert", values: nueva }).error).toBeNull()
     expect(q({ table: "ajustes", op: "upsert", values: { clave: "dias_max_factura", valor: "45" } }).error).toBeNull()
     expect(q({ table: "ajustes", op: "upsert", values: { clave: "nuevo", valor: "1" } }).error).toBeNull()
-    expect(store.rows("ajustes").map(a => a.valor)).toEqual(["45", "1"])
+    expect(store.rows("ajustes").map(a => a.valor)).toEqual(["10", "45", "1"])
     q({ table: "usuarios", op: "update", values: { rol: "demo" }, filters: [eq("id", "contador")] })
     como("contador")
     expect(q({ table: "usuarios", op: "update", values: { rol: "admin" }, filters: [eq("id", "usuario")] }).error).toBeTruthy()
@@ -474,5 +474,43 @@ describe("almacén sobre Google Sheets", () => {
     ])
     expect(a.data.error).toBeNull()
     expect(b.data.data).toEqual({ id: "ANT-2026-1001", status: "autorizado", monto: 8500, saldo_pendiente: 8500 })
+  })
+})
+
+describe("comprobación que rebasa el anticipo", () => {
+  it("calcula lo aplicado, lo reembolsable (hasta la tolerancia) y lo no reconocido", async () => {
+    const { calcularExcedente, leerToleranciaPct } = await import("../server/core/negocio")
+    expect(calcularExcedente(800, 1000, 1000, 10)).toMatchObject({ aplicado: 800, excedente: 0, aFavor: 0, noReconocido: 0 })
+    expect(calcularExcedente(1080, 1000, 1000, 10)).toMatchObject({ aplicado: 1000, excedente: 80, aFavor: 80, noReconocido: 0, reconocido: 1080 })
+    expect(calcularExcedente(1350, 1000, 1000, 10)).toMatchObject({ aplicado: 1000, excedente: 350, tope: 100, aFavor: 100, noReconocido: 250, reconocido: 1100 })
+    // La tolerancia se mide sobre el anticipo completo aunque ya esté comprobado en parte
+    expect(calcularExcedente(500, 300, 2000, 10)).toMatchObject({ aplicado: 300, aFavor: 200, noReconocido: 0 })
+    expect([leerToleranciaPct("15"), leerToleranciaPct(""), leerToleranciaPct("abc"), leerToleranciaPct("0")]).toEqual([15, 10, 10, 0])
+  })
+  const comp = (extra: any) => ({ table: "solicitudes", op: "insert", values: { id: "CMP-X", tipo: "comprobacion", concepto: "Comprobación", usuario_id: "usuario",
+    monto: 9000, status: "solicitado", anticipo_ref: "ANT-2026-1005", ...extra } })
+  it("el servidor no acepta un excedente a favor mayor que la tolerancia", () => {
+    expect(q(comp({ excedente_a_favor: 900.01 + 0.5 })).error.message).toMatch(/10% del anticipo/)
+    expect(q(comp({ excedente_a_favor: 900, excedente_no_reconocido: 50 })).error).toBeNull()
+    // ni sobre un anticipo ajeno
+    expect(q(comp({ id: "CMP-Y", anticipo_ref: "ANT-2026-1003", excedente_a_favor: 10 })).error).toBeTruthy()
+  })
+  it("al validarse, administración genera el reembolso exacto, una sola vez; nadie más puede", () => {
+    q(comp({ excedente_a_favor: 900 }))
+    const ree = (extra: any = {}) => ({ table: "solicitudes", op: "insert", values: { id: "REE-X" + (extra.id || ""), tipo: "reembolso", concepto: "Excedente", usuario_id: "usuario",
+      monto: 900, status: "validado", origen: "excedente", excedente_de: "CMP-X", ...extra, ...(extra.id ? { id: "REE-X" + extra.id } : {}) } })
+    como("admin")
+    expect(q(ree()).error).toBeTruthy() // la comprobación aún no está validada
+    como("gerente"); q({ table: "solicitudes", op: "update", values: { status: "autorizado" }, filters: [eq("id", "CMP-X")] })
+    como("admin"); q({ table: "solicitudes", op: "update", values: { status: "validado" }, filters: [eq("id", "CMP-X")] })
+    expect(q(ree({ monto: 950 })).error).toBeTruthy() // importe distinto al calculado
+    como("usuario"); expect(q(ree()).error).toBeTruthy() // el propio colaborador no
+    como("tesoreria"); expect(q(ree()).error).toBeTruthy()
+    como("admin"); expect(q(ree()).error).toBeNull()
+    expect(q(ree({ id: "2" })).error).toBeTruthy() // no se duplica
+    const r = store.rows("solicitudes").find(s => s.id === "REE-X")!
+    expect(r).toMatchObject({ usuario_id: "usuario", status: "validado", monto: 900, origen: "excedente" })
+    // el vínculo no se puede alterar después
+    expect(q({ table: "solicitudes", op: "update", values: { excedente_de: "OTRA" }, filters: [eq("id", "REE-X")] }).error).toBeTruthy()
   })
 })

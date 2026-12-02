@@ -4,6 +4,7 @@
 
 export const SEMILLA = {
   ajustes: [
+    { clave: "tolerancia_comprobacion_pct", valor: "10", descripcion: "Porcentaje del anticipo que se reembolsa cuando la comprobación lo rebasa. Lo que pase de ahí corre por cuenta del colaborador" },
     { clave: "dias_max_factura", valor: "30", descripcion: "Antigüedad máxima (en días) de una factura para aceptarla en una comprobación" },
   ],
   divisiones: [

@@ -1,4 +1,5 @@
 "use client"
+import { recalcularAnticipo } from "@/lib/anticipos"
 import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { registrarPaso } from "@/lib/notify"
@@ -78,15 +79,7 @@ export default function TesoreriaLiberarPage() {
       ]))
       if (s.tipo === "comprobacion" && s.anticipoRef) {
         // Al pagar una comprobación se recalcula el saldo del anticipo que comprueba
-        const [{ data: comps }, { data: ant }] = await Promise.all([
-          sb.from("solicitudes").select("monto").eq("anticipo_ref", s.anticipoRef).in("status",["liberado","comprobado"]).neq("id", id),
-          sb.from("solicitudes").select("monto").eq("id", s.anticipoRef).single(),
-        ])
-        if (ant) {
-          const totalComp = (comps||[]).reduce((a:number,c:any)=>a+parseFloat(c.monto),0) + s.monto
-          const saldo = Math.max(0, parseFloat(ant.monto) - totalComp)
-          await sb.from("solicitudes").update({ saldo_pendiente: saldo, status: saldo<=0?"comprobado":"parcial" }).eq("id", s.anticipoRef)
-        }
+        await recalcularAnticipo(s.anticipoRef)
       }
     }
     await Promise.all(registros)

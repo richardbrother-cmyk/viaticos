@@ -1,4 +1,5 @@
 "use client"
+import { recalcularAnticipo } from "@/lib/anticipos"
 import { BUCKET_COMPROBANTES } from "@/lib/archivos"
 import { useState, useEffect, useRef, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -44,6 +45,7 @@ function CierreInner() {
     if (!fechaDeposito) { showToast("⚠ Ingresa la fecha del depósito"); return }
     const saldo = anticipo.saldoPendiente || 0
     if (saldo <= 0) { showToast("⚠ Este anticipo ya tiene saldo cero"); return }
+    if (!archivo) { showToast("⚠ Sube el comprobante del depósito o transferencia"); return }
 
     setEnviando(true)
     const sb = createClient()
@@ -57,6 +59,7 @@ function CierreInner() {
       const { data: up } = await sb.storage.from(BUCKET_COMPROBANTES).upload(path, archivo, { upsert:true })
       if (up) archivoUrl = up.path // ruta en el bucket privado; se firma al mostrarla
     }
+    if (!archivoUrl) { showToast("⚠ No se pudo subir el comprobante. Intenta de nuevo"); setEnviando(false); return }
 
     const id = "CIE-" + new Date().getFullYear() + "-" + String(Date.now()).slice(-4)
     const { error } = await sb.from("solicitudes").insert({
@@ -78,6 +81,9 @@ function CierreInner() {
         archivo_url:archivoUrl,
       })
     }
+
+    // El saldo del anticipo baja desde ahora; si el cierre se rechaza, se restituye
+    await recalcularAnticipo(anticipo.id)
 
     await sb.from("bitacora").insert({
       solicitud_id:id, accion:"solicitado", usuario_id:user.id,
@@ -105,7 +111,7 @@ function CierreInner() {
   return (
     <div style={{maxWidth:560}}>
       <div className="page-head">
-        <div><h1 className="page-title">Cerrar anticipo</h1><div className="page-sub">Reintegra el saldo no comprobado</div></div>
+        <div><h1 className="page-title">Devolver saldo y cerrar anticipo</h1><div className="page-sub">Deposita a la empresa lo que no gastaste y sube el comprobante. Al autorizarse, el anticipo queda cerrado.</div></div>
       </div>
 
       {anticipo && (
@@ -117,7 +123,7 @@ function CierreInner() {
               <div style={{fontSize:12,color:"var(--text-3)",marginTop:4}}>{fmtFecha(anticipo.fecha)}</div>
             </div>
             <div style={{textAlign:"right"}}>
-              <div style={{fontSize:11,color:"var(--text-3)"}}>Saldo a reintegrar</div>
+              <div style={{fontSize:11,color:"var(--text-3)"}}>Saldo a devolver</div>
               <div style={{fontSize:22,fontWeight:700,color:"var(--warn)"}}>{fmtMXN(anticipo.saldoPendiente||0)}</div>
             </div>
           </div>
@@ -136,7 +142,7 @@ function CierreInner() {
             <input className="input" type="date" value={fechaDeposito} onChange={e=>setFechaDeposito(e.target.value)}/>
           </div>
           <div>
-            <label style={{fontSize:11,color:"var(--text-3)",display:"block",marginBottom:4}}>Comprobante del depósito (opcional)</label>
+            <label style={{fontSize:11,color:"var(--text-3)",display:"block",marginBottom:4}}>Comprobante del depósito o transferencia *</label>
             <div style={{display:"flex",gap:8,alignItems:"center"}}>
               <button className="btn ghost" onClick={()=>fileRef.current?.click()}>
                 <Paperclip size={15} strokeWidth={2}/> {archivo ? archivo.name : "Subir comprobante"}

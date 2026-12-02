@@ -20,9 +20,9 @@ export function generarPolizas(
   usuarios: Usuario[],
   centros: Centro[],
   catalogo: CuentaContable[],
-  filtros: { desde: Date; hasta: Date; centro: string; grupo?: GrupoPoliza }
+  filtros: { desde: Date; hasta: Date; centro: string; grupo?: GrupoPoliza; division?: string }
 ): PolizaLinea[] {
-  const { desde, hasta, centro, grupo } = filtros
+  const { desde, hasta, centro, grupo, division: divisionFiltro } = filtros
   const findUser = (id: string) => usuarios.find(u => u.id === id)
   const findCentro = (id: string) => centros.find(c => c.id === id)
   const findCuenta = (cta: string) => catalogo.find(c => c.cuenta === cta)
@@ -34,6 +34,9 @@ export function generarPolizas(
     } else if (s.tipo === "comprobacion" || s.tipo === "reembolso") {
       if (s.status === "rechazado" || s.status === "solicitado") return false
     } else return false
+    // El reembolso por excedente no lleva póliza propia: su gasto ya va en la comprobación que lo originó
+    if (s.excedenteDe) return false
+    if (divisionFiltro && divisionFiltro !== "todas" && (findUser(s.usuario)?.division || "4105") !== divisionFiltro) return false
     if (grupo && grupoDe(s) !== grupo) return false
     if (s.fecha < desde || s.fecha > hasta) return false
     if (centro !== "todos") {
@@ -116,7 +119,18 @@ export function generarPolizas(
             ref: s.id, _archivos: archivos })
         })
 
-        const totalItems = items.reduce((a, it) => a + it.monto, 0)
+        // Lo que rebasó la tolerancia no es gasto de la empresa: se resta de la cuenta de mayor importe
+        const noReconocido = Math.min(s.excedenteNoReconocido || 0, items.reduce((a, it) => a + Math.max(0, it.monto), 0))
+        if (noReconocido > 0) {
+          const mayor = items.reduce((m, it) => (it.monto > m.monto ? it : m), items[0])
+          const meta = findCuenta(mayor.cuenta) || { nombre: mayor.cuenta }
+          lineas.push({ ...base, division, cuenta: mayor.cuenta, nombreCuenta: meta.nombre,
+            tipo: "A", debe: 0, haber: noReconocido,
+            concepto: `Excedente no reconocido · a cargo de ${u.nombre}`, proveedor: u.nombre, usuario: u.nombre,
+            ref: s.id, _archivos: archivos })
+        }
+
+        const totalItems = Math.round((items.reduce((a, it) => a + Math.max(0, it.monto), 0) - noReconocido) * 100) / 100
         if (totalItems > 0) {
           lineas.push({ ...base, division, cuenta: PROVEEDOR_UNICO, nombreCuenta: "Proveedor único",
             tipo: "A", debe: 0, haber: totalItems,
@@ -158,6 +172,8 @@ export function aSolicitudPoliza(s: any): Solicitud {
     anticipoRef: s.anticipo_ref, notas: s.notas,
     esCierre: !!(s.notas && s.notas.includes("CIERRE_DEPOSITO")),
     saldoInicial: s.origen === "saldo_inicial",
+    excedenteDe: s.excedente_de || null, excedenteNoReconocido: parseFloat(s.excedente_no_reconocido) || 0,
+    excedenteAFavor: parseFloat(s.excedente_a_favor) || 0,
     cfdi: (s.cfdi || []).map((c: any) => ({
       uuid: c.uuid, emisor: c.emisor, concepto: c.concepto, total: parseFloat(c.total) || 0, cuenta: c.cuenta,
       archivoUrl: c.archivo_url, rfcEmisor: c.rfc_emisor, rfcReceptor: c.rfc_receptor,

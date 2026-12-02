@@ -172,3 +172,11 @@ Las pantallas se escribieron contra el cliente de Supabase. `src/lib/supabase/cl
 ### Marca
 
 El nombre de la empresa y del producto están en `src/lib/brand.ts`; el logotipo es `src/assets/logo.png`. El título de la pestaña y el nombre del remitente de los correos están en `NOMBRE_APP`, en `server/gas/main.ts`.
+
+## Anticipos: gastar de menos o de más
+
+- **De menos.** Desde el anticipo (liberado o parcial) el colaborador usa **Devolver saldo**: captura la referencia y la fecha del depósito y sube el comprobante (obligatorio). El cierre recorre el flujo de autorización y deja el anticipo en cero; si se rechaza, el saldo se restituye.
+- **De más.** Si las facturas rebasan el saldo, la empresa reembolsa la diferencia hasta una tolerancia sobre el monto del anticipo (ajuste `tolerancia_comprobacion_pct`, 10 por defecto). Al validar Administración la comprobación, se genera solo un reembolso ya validado a favor del colaborador, que Tesorería paga. Lo que pase de la tolerancia no se reconoce: en la póliza se resta de la cuenta de gasto de mayor importe.
+- Para cambiar la tolerancia en una instalación existente, agrega en la hoja `ajustes` una fila con clave `tolerancia_comprobacion_pct` y el porcentaje en `valor`.
+
+Las pólizas se pueden filtrar por **división** (la de la persona), además de centro, tipo y captura en SAP.

@@ -140,12 +140,10 @@ export default function MisSolicitudesPage() {
                     )}
                     {["liberado","parcial"].includes(s.status) && s.tipo === "anticipo" && (
                       <>
-                        {s.status === "parcial" && (
-                          <button className="btn sm ghost" style={{ marginLeft: 4 }}
-                            onClick={() => router.push(`/solicitudes/cierre?anticipo=${s.id}`)}>
-                            Cerrar
-                          </button>
-                        )}
+                        <button className="btn sm ghost" style={{ marginLeft: 4 }} title="Devolver el saldo que no gastaste y cerrar el anticipo"
+                          onClick={() => router.push(`/solicitudes/cierre?anticipo=${s.id}`)}>
+                          Devolver
+                        </button>
                         <button className="btn sm primary" style={{ marginLeft: 4 }}
                           onClick={() => router.push(`/solicitudes/comprobacion?anticipo=${s.id}`)}>
                           Comprobar

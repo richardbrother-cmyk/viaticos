@@ -50,3 +50,33 @@ export function adminsPara<T extends { divisiones_admin?: unknown }>(admins: T[]
   const cubren = admins.filter(a => adminCubre(a, division))
   return cubren.length ? cubren : admins
 }
+
+// ── Comprobación que rebasa el anticipo ──────────────────────────────────────
+// Si las facturas suman más que el saldo del anticipo, la empresa reembolsa la diferencia
+// hasta una tolerancia (un porcentaje del anticipo). Lo que pase de ahí no se reconoce:
+// lo absorbe el colaborador.
+
+export const TOLERANCIA_PCT_DEFECTO = 10
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+export function leerToleranciaPct(valor: unknown): number {
+  const n = parseFloat(String(valor ?? ""))
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : TOLERANCIA_PCT_DEFECTO
+}
+
+export interface Excedente {
+  /** Lo que se aplica al saldo del anticipo. */ aplicado: number
+  /** Lo que rebasa el saldo. */ excedente: number
+  /** Tope reembolsable: el porcentaje de tolerancia sobre el monto del anticipo. */ tope: number
+  /** Parte del excedente que se reembolsa al colaborador. */ aFavor: number
+  /** Parte del excedente que no se reconoce. */ noReconocido: number
+  /** Gasto que la empresa reconoce: aplicado + aFavor. */ reconocido: number
+}
+
+export function calcularExcedente(totalFacturas: number, saldoAnticipo: number, montoAnticipo: number, pct: number): Excedente {
+  const total = Math.max(0, r2(totalFacturas)), saldo = Math.max(0, r2(saldoAnticipo))
+  const aplicado = Math.min(total, saldo), excedente = r2(total - aplicado)
+  const tope = r2(Math.max(0, montoAnticipo) * pct / 100)
+  const aFavor = Math.min(excedente, tope), noReconocido = r2(excedente - aFavor)
+  return { aplicado, excedente, tope, aFavor, noReconocido, reconocido: r2(aplicado + aFavor) }
+}

@@ -6,7 +6,7 @@ import { fmtMXN, fmtFecha } from "@/lib/format"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { registrarPaso } from "@/lib/notify"
 import { sesion } from "@/lib/sesion"
-import { recalcularAnticipo } from "@/lib/anticipos"
+import { recalcularAnticipo, generarReembolsoExcedente } from "@/lib/anticipos"
 import { adminCubre, divisionesDe } from "../../../../../server/core/negocio"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { CheckCircle2, Check, RefreshCw, Inbox, Banknote, Clock } from "lucide-react"
@@ -64,6 +64,7 @@ export default function AdminValidarPage() {
       .eq("id",id)
     // El servidor la rechaza, por ejemplo, si quien valida es quien capturó la solicitud
     if (error) { setProcesando(null); await load(); return }
+    await generarReembolsoExcedente(id)
 
     const tesoreria = Object.values(usuarios).filter((u:any)=>u.rol==="tesoreria" && u.activo!==false).map((u:any)=>u.id)
     // Bitácora y avisos (tesorería y solicitante) salen juntos, en un solo viaje

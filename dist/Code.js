@@ -104,6 +104,9 @@ var App = (() => {
         poliza_sap: "s",
         poliza_capturada_por: "s",
         poliza_capturada_at: "s",
+        excedente_a_favor: "n",
+        excedente_no_reconocido: "n",
+        excedente_de: "s",
         fecha: "s",
         created_at: "s"
       },
@@ -236,6 +239,11 @@ var App = (() => {
     const alcance = divisionesDe(admin);
     return alcance.length === 0 || alcance.includes(String(division ?? "").trim());
   }
+  var TOLERANCIA_PCT_DEFECTO = 10;
+  function leerToleranciaPct(valor) {
+    const n = parseFloat(String(valor ?? ""));
+    return Number.isFinite(n) && n >= 0 && n <= 100 ? n : TOLERANCIA_PCT_DEFECTO;
+  }
 
   // server/core/engine.ts
   var ErrorApp = class extends Error {
@@ -337,6 +345,23 @@ var App = (() => {
   };
   var CATALOGOS = ["centros", "divisiones", "limites_gasto", "cuentas_contables", "ajustes"];
   var ESTADOS_DE_APROBACION = ["autorizado", "validado", "liberado"];
+  function excedenteDentroDelTope(c, r) {
+    const aFavor = parseFloat(String(r.excedente_a_favor ?? 0)) || 0;
+    if (aFavor <= 0) return;
+    const ant = r.tipo === "comprobacion" && r.anticipo_ref ? c.porId("solicitudes").get(String(r.anticipo_ref)) : null;
+    if (!ant || ant.usuario_id !== r.usuario_id) throw new ErrorApp("El excedente a favor solo aplica a la comprobaci\xF3n de un anticipo propio", "42501");
+    const pct = leerToleranciaPct(c.store.rows("ajustes").find((a) => a.clave === "tolerancia_comprobacion_pct")?.valor);
+    if (aFavor > (parseFloat(String(ant.monto)) || 0) * pct / 100 + 0.01)
+      throw new ErrorApp(`El reembolso por excedente no puede pasar del ${pct}% del anticipo`, "42501");
+  }
+  function reembolsoDeExcedenteValido(c, r) {
+    if (!["admin", "demo"].includes(c.rol) || r.tipo !== "reembolso" || r.status !== "validado") return false;
+    const comp = c.porId("solicitudes").get(String(r.excedente_de || ""));
+    if (!comp || comp.tipo !== "comprobacion" || comp.status !== "validado" || comp.usuario_id !== r.usuario_id) return false;
+    const aFavor = parseFloat(String(comp.excedente_a_favor ?? 0)) || 0;
+    if (aFavor <= 0 || Math.abs(aFavor - (parseFloat(String(r.monto)) || 0)) > 0.01) return false;
+    return !c.store.rows("solicitudes").some((s) => s.origen === "excedente" && s.excedente_de === comp.id);
+  }
   var Reglas = {
     ver(c, t, r) {
       if (CATALOGOS.includes(t) || t === "usuarios") return true;
@@ -348,7 +373,12 @@ var App = (() => {
     },
     insertar(c, t, r) {
       if (CATALOGOS.includes(t)) return c.esAdmin;
-      if (t === "solicitudes") return r.usuario_id === c.uid && r.status === "solicitado";
+      if (t === "solicitudes") {
+        if (r.origen === "excedente") return reembolsoDeExcedenteValido(c, r);
+        if (r.usuario_id !== c.uid || r.status !== "solicitado") return false;
+        excedenteDentroDelTope(c, r);
+        return true;
+      }
       if (t === "solicitud_items") return c.esMia(r.solicitud_id);
       if (t === "comprobantes_cfdi") return c.esMia(r.solicitud_id) || c.esAdmin;
       if (t === "notificaciones") return true;
@@ -380,6 +410,8 @@ var App = (() => {
         const privilegiado = ["admin", "demo", "tesoreria"].includes(c.rol) || c.esMiEquipo(antes.usuario_id);
         if (!privilegiado && antes.usuario_id !== c.uid) return "omitir";
         if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false;
+        if ((despues.origen ?? null) !== (antes.origen ?? null) || (despues.excedente_de ?? null) !== (antes.excedente_de ?? null)) return false;
+        if ((parseFloat(String(despues.excedente_a_favor ?? 0)) || 0) > (parseFloat(String(antes.excedente_a_favor ?? 0)) || 0) + 0.01) excedenteDentroDelTope(c, despues);
         const dueno = c.porId("usuarios").get(String(antes.usuario_id));
         if (despues.status !== antes.status && ["autorizado", "validado"].includes(despues.status) && dueno?.administrado_por && dueno.administrado_por === c.realId) return false;
         if (despues.poliza_sap !== antes.poliza_sap || despues.poliza_capturada_por !== antes.poliza_capturada_por || despues.poliza_capturada_at !== antes.poliza_capturada_at) return false;
@@ -1315,6 +1347,7 @@ Enviado por ${c.yo.nombre}.`,
   // server/core/seed.ts
   var SEMILLA = {
     ajustes: [
+      { clave: "tolerancia_comprobacion_pct", valor: "10", descripcion: "Porcentaje del anticipo que se reembolsa cuando la comprobaci\xF3n lo rebasa. Lo que pase de ah\xED corre por cuenta del colaborador" },
       { clave: "dias_max_factura", valor: "30", descripcion: "Antig\xFCedad m\xE1xima (en d\xEDas) de una factura para aceptarla en una comprobaci\xF3n" }
     ],
     divisiones: [

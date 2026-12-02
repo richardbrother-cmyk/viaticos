@@ -56,6 +56,8 @@ export default function ContadorPolizasPage() {
   const [fechaIni, setFechaIni] = useState(primerDiaMes)
   const [fechaFin, setFechaFin] = useState(hoyStr)
   const [centro, setCentro] = useState("todos")
+  const [division, setDivision] = useState("todas")
+  const divisiones = useMemo(() => Array.from(new Set(usuarios.map(u => u.division).filter(Boolean) as string[])).sort(), [usuarios])
   // Las pólizas se capturan por separado: anticipos por un lado, gastos con factura por otro
   const [grupo, setGrupo] = useState<GrupoPoliza>("anticipos")
 
@@ -96,10 +98,10 @@ export default function ContadorPolizasPage() {
     const generar = (g: GrupoPoliza) => agruparPorPoliza(generarPolizas(solicitudes, usuarios, centros, catalogoGastos, {
       desde: new Date(fechaIni + "T00:00:00"),
       hasta: new Date(fechaFin + "T23:59:59"),
-      centro, grupo: g,
+      centro, division, grupo: g,
     }))
     return { anticipos: generar("anticipos"), gastos: generar("gastos") }
-  }, [solicitudes, usuarios, centros, catalogoGastos, fechaIni, fechaFin, centro, loaded, loadingData])
+  }, [solicitudes, usuarios, centros, catalogoGastos, fechaIni, fechaFin, centro, division, loaded, loadingData])
   const delGrupo = porGrupo[grupo]
   const polizas = delGrupo.filter(p => filtroCaptura === "todas" || (filtroCaptura === "capturadas") === !!capturas[p.folio || ""])
   const nCapturadas = delGrupo.filter(p => capturas[p.folio || ""]).length
@@ -150,6 +152,13 @@ export default function ContadorPolizasPage() {
             <select className="select" value={centro} onChange={e => setCentro(e.target.value)} style={{ width: 200 }}>
               <option value="todos">Todos los centros</option>
               {centros.map(c => <option key={c.id} value={c.id}>{c.id} · {c.nombre}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={{ fontSize: 11, color: "var(--text-3)", display: "block", marginBottom: 4 }}>División</label>
+            <select className="select" aria-label="División" value={division} onChange={e => { setDivision(e.target.value); setExpanded(null) }} style={{ width: 170 }}>
+              <option value="todas">Todas las divisiones</option>
+              {divisiones.map(d => <option key={d} value={d}>{d}</option>)}
             </select>
           </div>
           <div>

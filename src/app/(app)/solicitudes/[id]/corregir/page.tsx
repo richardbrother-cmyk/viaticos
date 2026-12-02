@@ -1,4 +1,7 @@
 "use client"
+import { recalcularAnticipo, saldoSinContar } from "@/lib/anticipos"
+import { getToleranciaPct } from "@/lib/ajustes"
+import { calcularExcedente } from "../../../../../../server/core/negocio"
 import { AlertTriangle, Plus, RotateCcw, Send } from "lucide-react"
 import { Toast } from "@/components/ui/Toast"
 import { useState, useEffect, useRef, useCallback } from "react"
@@ -85,9 +88,19 @@ export default function CorregirComprobacionPage() {
     })))
 
     // Reset to solicitado
+    // Una comprobación de anticipo vuelve a medir si rebasa el saldo (tolerancia y excedente)
+    let cambios: Record<string, any> = { monto: total }
+    if (solicitud?.tipo === "comprobacion" && solicitud.anticipo_ref && !String(solicitud.concepto || "").includes("[CIERRE]")) {
+      const base = await saldoSinContar(solicitud.anticipo_ref, id)
+      if (base) {
+        const e = calcularExcedente(total, base.saldo, base.monto, await getToleranciaPct())
+        cambios = { monto: e.aplicado, excedente_a_favor: e.aFavor, excedente_no_reconocido: e.noReconocido }
+      }
+    }
     await sb.from("solicitudes")
-      .update({ status: "solicitado", monto: total, motivo_rechazo: null })
+      .update({ status: "solicitado", ...cambios, motivo_rechazo: null })
       .eq("id", id)
+    if (solicitud?.tipo === "comprobacion" && solicitud.anticipo_ref) await recalcularAnticipo(solicitud.anticipo_ref)
 
     await sb.from("bitacora").insert({
       solicitud_id: id, accion: "solicitado", usuario_id: user.id,
