@@ -80,3 +80,44 @@ export function calcularExcedente(totalFacturas: number, saldoAnticipo: number, 
   const aFavor = Math.min(excedente, tope), noReconocido = r2(excedente - aFavor)
   return { aplicado, excedente, tope, aFavor, noReconocido, reconocido: r2(aplicado + aFavor) }
 }
+
+// ── Ajustes del sistema ──────────────────────────────────────────────────────
+// Los que la app conoce: con qué valor arrancan y entre qué límites se pueden mover.
+// Administración los cambia en Ajustes del sistema; si la fila no existe se usa `defecto`.
+
+export interface DefAjuste { defecto: string; etiqueta: string; unidad: string; min: number; max: number; descripcion: string }
+
+export const AJUSTES: Record<"tolerancia_comprobacion_pct" | "alerta_anticipo_dias_1" | "alerta_anticipo_dias_2" | "dias_max_factura", DefAjuste> = {
+  tolerancia_comprobacion_pct: {
+    defecto: String(TOLERANCIA_PCT_DEFECTO), etiqueta: "Tolerancia al comprobar de más", unidad: "%", min: 0, max: 100,
+    descripcion: "Porcentaje del anticipo que se reembolsa cuando la comprobación lo rebasa. Lo que pase de ahí corre por cuenta del colaborador. Con 0 no se reembolsa ningún excedente",
+  },
+  alerta_anticipo_dias_1: {
+    defecto: "7", etiqueta: "Primer aviso de anticipo sin comprobar", unidad: "días", min: 0, max: 365,
+    descripcion: "Días después de liberado el anticipo en que se manda el primer correo de recordatorio. Con 0 no se manda",
+  },
+  alerta_anticipo_dias_2: {
+    defecto: "20", etiqueta: "Segundo aviso de anticipo sin comprobar", unidad: "días", min: 0, max: 365,
+    descripcion: "Días después de liberado el anticipo en que se manda el segundo correo de recordatorio. Con 0 no se manda",
+  },
+  dias_max_factura: {
+    defecto: "30", etiqueta: "Antigüedad máxima de una factura", unidad: "días", min: 1, max: 365,
+    descripcion: "Antigüedad máxima (en días) de una factura para aceptarla en una comprobación",
+  },
+}
+
+/** Mensaje de error si el valor no sirve para ese ajuste; null si es válido o el ajuste no es de los conocidos. */
+export function errorDeAjuste(clave: string, valor: unknown): string | null {
+  const def = (AJUSTES as Record<string, DefAjuste>)[clave]
+  if (!def) return null
+  const txt = String(valor ?? "").trim(), n = Number(txt)
+  if (!txt || !Number.isFinite(n) || n < def.min || n > def.max || (def.unidad === "días" && !Number.isInteger(n)))
+    return `${def.etiqueta}: escribe un número${def.unidad === "días" ? " entero" : ""} entre ${def.min} y ${def.max}`
+  return null
+}
+
+/** Días para un aviso de anticipo sin comprobar. 0 = desactivado. */
+export function leerDiasAlerta(valor: unknown, defecto: string): number {
+  const n = parseInt(String(valor ?? ""), 10)
+  return Number.isFinite(n) && n >= 0 && n <= 365 ? n : parseInt(defecto, 10)
+}

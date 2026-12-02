@@ -23,6 +23,8 @@ describe("servidor compilado dentro de un Apps Script simulado", () => {
     const [boot] = g.api([{ fn: "boot" }])
     expect(boot.data.usuario).toMatchObject({ correo: "admin@empresa.com", rol: "admin", activo: true })
     g.ctx.setup() // repetirlo no duplica nada
+    expect(g.estado.disparadores).toEqual([{ fn: "recordatorios", dias: 1, hora: 8 }])
+    expect(g.ctx.recordatorios()).toMatchObject({ anticipos: 0, correos: 0, dias1: 7, dias2: 20 })
     expect(g.libro.hojas.usuarios.getLastRow()).toBe(2)
     expect(g.libro.hojas.cuentas_contables.getLastRow()).toBe(9)
   })

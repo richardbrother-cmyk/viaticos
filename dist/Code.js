@@ -23,8 +23,10 @@ var App = (() => {
   // server/gas/main.ts
   var main_exports = {};
   __export(main_exports, {
+    activarRecordatorios: () => activarRecordatorios,
     api: () => api,
     doGet: () => doGet,
+    recordatorios: () => recordatorios2,
     setup: () => setup
   });
 
@@ -107,6 +109,8 @@ var App = (() => {
         excedente_a_favor: "n",
         excedente_no_reconocido: "n",
         excedente_de: "s",
+        alerta_1_at: "s",
+        alerta_2_at: "s",
         fecha: "s",
         created_at: "s"
       },
@@ -244,6 +248,52 @@ var App = (() => {
     const n = parseFloat(String(valor ?? ""));
     return Number.isFinite(n) && n >= 0 && n <= 100 ? n : TOLERANCIA_PCT_DEFECTO;
   }
+  var AJUSTES = {
+    tolerancia_comprobacion_pct: {
+      defecto: String(TOLERANCIA_PCT_DEFECTO),
+      etiqueta: "Tolerancia al comprobar de m\xE1s",
+      unidad: "%",
+      min: 0,
+      max: 100,
+      descripcion: "Porcentaje del anticipo que se reembolsa cuando la comprobaci\xF3n lo rebasa. Lo que pase de ah\xED corre por cuenta del colaborador. Con 0 no se reembolsa ning\xFAn excedente"
+    },
+    alerta_anticipo_dias_1: {
+      defecto: "7",
+      etiqueta: "Primer aviso de anticipo sin comprobar",
+      unidad: "d\xEDas",
+      min: 0,
+      max: 365,
+      descripcion: "D\xEDas despu\xE9s de liberado el anticipo en que se manda el primer correo de recordatorio. Con 0 no se manda"
+    },
+    alerta_anticipo_dias_2: {
+      defecto: "20",
+      etiqueta: "Segundo aviso de anticipo sin comprobar",
+      unidad: "d\xEDas",
+      min: 0,
+      max: 365,
+      descripcion: "D\xEDas despu\xE9s de liberado el anticipo en que se manda el segundo correo de recordatorio. Con 0 no se manda"
+    },
+    dias_max_factura: {
+      defecto: "30",
+      etiqueta: "Antig\xFCedad m\xE1xima de una factura",
+      unidad: "d\xEDas",
+      min: 1,
+      max: 365,
+      descripcion: "Antig\xFCedad m\xE1xima (en d\xEDas) de una factura para aceptarla en una comprobaci\xF3n"
+    }
+  };
+  function errorDeAjuste(clave, valor) {
+    const def = AJUSTES[clave];
+    if (!def) return null;
+    const txt2 = String(valor ?? "").trim(), n = Number(txt2);
+    if (!txt2 || !Number.isFinite(n) || n < def.min || n > def.max || def.unidad === "d\xEDas" && !Number.isInteger(n))
+      return `${def.etiqueta}: escribe un n\xFAmero${def.unidad === "d\xEDas" ? " entero" : ""} entre ${def.min} y ${def.max}`;
+    return null;
+  }
+  function leerDiasAlerta(valor, defecto) {
+    const n = parseInt(String(valor ?? ""), 10);
+    return Number.isFinite(n) && n >= 0 && n <= 365 ? n : parseInt(defecto, 10);
+  }
 
   // server/core/engine.ts
   var ErrorApp = class extends Error {
@@ -345,6 +395,10 @@ var App = (() => {
   };
   var CATALOGOS = ["centros", "divisiones", "limites_gasto", "cuentas_contables", "ajustes"];
   var ESTADOS_DE_APROBACION = ["autorizado", "validado", "liberado"];
+  function ajusteValido(r) {
+    const error = errorDeAjuste(String(r.clave), r.valor);
+    if (error) throw new ErrorApp(error, "23514");
+  }
   function excedenteDentroDelTope(c, r) {
     const aFavor = parseFloat(String(r.excedente_a_favor ?? 0)) || 0;
     if (aFavor <= 0) return;
@@ -372,8 +426,10 @@ var App = (() => {
       return false;
     },
     insertar(c, t, r) {
+      if (t === "ajustes" && c.esAdmin) ajusteValido(r);
       if (CATALOGOS.includes(t)) return c.esAdmin;
       if (t === "solicitudes") {
+        if (r.alerta_1_at || r.alerta_2_at) return false;
         if (r.origen === "excedente") return reembolsoDeExcedenteValido(c, r);
         if (r.usuario_id !== c.uid || r.status !== "solicitado") return false;
         excedenteDentroDelTope(c, r);
@@ -387,6 +443,7 @@ var App = (() => {
     },
     /** `antes` es la fila actual; `despues`, cómo quedaría. */
     actualizar(c, t, antes, despues) {
+      if (t === "ajustes" && c.esAdmin) ajusteValido(despues);
       if (CATALOGOS.includes(t)) return c.esAdmin || "omitir";
       if (t === "usuarios") {
         if (!c.esAdmin) return "omitir";
@@ -416,6 +473,7 @@ var App = (() => {
         const privilegiado = ["admin", "demo", "tesoreria"].includes(c.rol) || c.esMiEquipo(antes.usuario_id);
         if (!privilegiado && antes.usuario_id !== c.uid) return "omitir";
         if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false;
+        if ((despues.alerta_1_at ?? null) !== (antes.alerta_1_at ?? null) || (despues.alerta_2_at ?? null) !== (antes.alerta_2_at ?? null)) return false;
         if ((despues.origen ?? null) !== (antes.origen ?? null) || (despues.excedente_de ?? null) !== (antes.excedente_de ?? null)) return false;
         if ((parseFloat(String(despues.excedente_a_favor ?? 0)) || 0) > (parseFloat(String(antes.excedente_a_favor ?? 0)) || 0) + 0.01) excedenteDentroDelTope(c, despues);
         const dueno = c.porId("usuarios").get(String(antes.usuario_id));
@@ -503,8 +561,8 @@ var App = (() => {
     return String(a) === String(b);
   }
   function comoRegex(patron, i) {
-    const esc2 = String(patron).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, "[\\s\\S]*").replace(/_/g, "[\\s\\S]");
-    return new RegExp("^" + esc2 + "$", i ? "i" : "");
+    const esc3 = String(patron).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, "[\\s\\S]*").replace(/_/g, "[\\s\\S]");
+    return new RegExp("^" + esc3 + "$", i ? "i" : "");
   }
   function cumple(r, f) {
     const v = r[f.col];
@@ -1003,6 +1061,127 @@ var App = (() => {
     return { ok: true, aplicado: true, ...base, errores: [] };
   }
 
+  // server/core/recordatorios.ts
+  var DIA = 864e5;
+  var esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+  var num = (v) => parseFloat(String(v ?? 0)) || 0;
+  var mxn = (n) => "$" + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  function recordatoriosAnticipos(p, o = {}) {
+    const store = p.store, ahora = p.now();
+    const ajuste = (clave) => store.rows("ajustes").find((a) => a.clave === clave)?.valor;
+    const dias1 = leerDiasAlerta(ajuste("alerta_anticipo_dias_1"), AJUSTES.alerta_anticipo_dias_1.defecto);
+    const dias2 = leerDiasAlerta(ajuste("alerta_anticipo_dias_2"), AJUSTES.alerta_anticipo_dias_2.defecto);
+    const res = { anticipos: 0, personas: 0, correos: 0, sinCorreo: 0, pendientes: 0, dias1, dias2, motivos: [] };
+    if (!dias1 && !dias2) return res;
+    const solicitudes = store.rows("solicitudes");
+    const usuarios = new Map(store.rows("usuarios").map((u) => [String(u.id), u]));
+    const liberado = /* @__PURE__ */ new Map();
+    for (const b of store.rows("bitacora")) {
+      if (b.accion !== "liberado") continue;
+      const t = new Date(String(b.ts)).getTime();
+      if (Number.isFinite(t) && t > (liberado.get(String(b.solicitud_id)) || 0)) liberado.set(String(b.solicitud_id), t);
+    }
+    const porPersona = /* @__PURE__ */ new Map();
+    const deCada = /* @__PURE__ */ new Map();
+    solicitudes.forEach((s) => {
+      const k = String(s.usuario_id);
+      if (!deCada.has(k)) deCada.set(k, []);
+      deCada.get(k).push(s);
+    });
+    deCada.forEach((lista, uid) => {
+      const u = usuarios.get(uid);
+      if (!u || u.activo === false) return;
+      for (const s of anticiposSinComprobar(lista)) {
+        const desde = liberado.get(String(s.id)) || new Date(String(s.fecha || s.created_at)).getTime();
+        if (!Number.isFinite(desde)) continue;
+        const dias = Math.floor((ahora.getTime() - desde) / DIA);
+        const nivel = dias2 && dias >= dias2 && !s.alerta_2_at ? 2 : dias1 && dias >= dias1 && !s.alerta_1_at && !s.alerta_2_at ? 1 : 0;
+        if (!nivel) continue;
+        if (!porPersona.has(uid)) porPersona.set(uid, []);
+        porPersona.get(uid).push({ idx: solicitudes.indexOf(s), s, dias, nivel });
+        res.anticipos++;
+      }
+    });
+    res.personas = porPersona.size;
+    const cambios = [], avisos = [];
+    const sello = ahora.toISOString();
+    let sinCuota = false;
+    porPersona.forEach((lista, uid) => {
+      const u = usuarios.get(uid);
+      const delegado = !u.correo && u.administrado_por ? usuarios.get(String(u.administrado_por)) : null;
+      const dest = delegado || u;
+      const puedeRecibir = !!dest.correo && dest.activo !== false && dest.notif_correo !== false;
+      if (!puedeRecibir) res.sinCorreo++;
+      if (o.simular) return;
+      if (sinCuota) {
+        res.pendientes += lista.length;
+        return;
+      }
+      const segundo = lista.some((x) => x.nivel === 2);
+      const uno = lista.length === 1;
+      const titulo = `${delegado ? u.nombre + ": " : ""}${segundo ? "Segundo aviso \xB7 " : ""}${uno ? "Tienes un anticipo sin comprobar" : `Tienes ${lista.length} anticipos sin comprobar`}`;
+      if (puedeRecibir) {
+        if (p.mailQuota() <= 0) {
+          sinCuota = true;
+          res.pendientes += lista.length;
+          res.motivos.push("Se agot\xF3 la cuota diaria de correo de Google; los avisos restantes salen en la siguiente corrida");
+          return;
+        }
+        const enlace = `${p.appUrl()}?p=${encodeURIComponent(uno ? `/solicitudes/${lista[0].s.id}` : "/solicitudes")}`;
+        const renglon = (x) => `${x.s.id} \xB7 ${x.s.concepto || "Anticipo"} \xB7 liberado hace ${x.dias} d\xEDas \xB7 por comprobar ${mxn(num(x.s.saldo_pendiente))}`;
+        const intro = `${delegado ? `${u.nombre} tiene` : "Tienes"} ${uno ? "un anticipo que ya fue pagado y sigue" : "anticipos que ya fueron pagados y siguen"} sin comprobar.`;
+        const cierre = "Sube la comprobaci\xF3n con tus facturas o, si te sobr\xF3 dinero, devuelve el saldo desde la app. Mientras siga pendiente no podr\xE1s solicitar otro anticipo.";
+        try {
+          p.sendMail({
+            to: dest.correo,
+            subject: `Vi\xE1ticos Zapata \xB7 ${titulo}`,
+            text: `${titulo}
+
+${intro}
+
+${lista.map((x) => "- " + renglon(x)).join("\n")}
+
+${cierre}
+
+Abrir en la app: ${enlace}`,
+            html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#1d1d1f">
+<h2 style="font-size:18px;margin:0 0 12px">${esc(titulo)}</h2>
+<p style="font-size:14px;line-height:1.5;margin:0 0 12px">${esc(intro)}</p>
+<ul style="font-size:14px;line-height:1.6;margin:0 0 16px;padding-left:20px">${lista.map((x) => `<li>${esc(renglon(x))}</li>`).join("")}</ul>
+<p style="font-size:14px;line-height:1.5;margin:0 0 20px">${esc(cierre)}</p>
+<p style="margin:0 0 24px"><a href="${esc(enlace)}" style="background:#0b8f78;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:bold">Abrir en la app</a></p>
+<p style="font-size:12px;color:#6e6e73;margin:0">Recordatorio autom\xE1tico del sistema de vi\xE1ticos.</p>
+</div>`
+          });
+          res.correos++;
+        } catch (e) {
+          res.motivos.push(`${dest.correo}: ${e?.message || e}`);
+          res.pendientes += lista.length;
+          return;
+        }
+      }
+      for (const x of lista) {
+        const fila = { ...x.s, alerta_1_at: x.s.alerta_1_at || sello };
+        if (x.nivel === 2) fila.alerta_2_at = sello;
+        cambios.push({ idx: x.idx, fila });
+        avisos.push({
+          id: p.uuid(),
+          usuario_id: dest.id,
+          tipo: "recordatorio",
+          leida: false,
+          titulo: `${delegado ? u.nombre + ": " : ""}${x.nivel === 2 ? "Segundo aviso \xB7 " : ""}Anticipo sin comprobar`,
+          cuerpo: `${x.s.id} se liber\xF3 hace ${x.dias} d\xEDas y tiene ${mxn(num(x.s.saldo_pendiente))} por comprobar.`,
+          solicitud_id: x.s.id,
+          ref_id: x.s.id,
+          created_at: sello
+        });
+      }
+    });
+    if (cambios.length) store.update("solicitudes", cambios);
+    if (avisos.length) store.insert("notificaciones", avisos);
+    return res;
+  }
+
   // server/core/actions.ts
   var ROLES2 = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"];
   var EXT_PERMITIDAS = /\.(xml|pdf|png|jpe?g|webp|heic|heif|gif)$/i;
@@ -1015,7 +1194,7 @@ var App = (() => {
   function iniciales2(nombre) {
     return (nombre || "").split(/\s+/).filter(Boolean).map((w) => w[0]).join("").toUpperCase().slice(0, 3);
   }
-  function esc(s) {
+  function esc2(s) {
     return String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
   }
   function boot(c) {
@@ -1232,10 +1411,10 @@ Abrir en la app: ${enlace}
 
 Enviado por ${c.yo.nombre}.`,
           html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1d1d1f">
-<h2 style="font-size:18px;margin:0 0 12px">${esc(asunto)}</h2>
-<p style="font-size:14px;line-height:1.5;margin:0 0 20px">${esc(cuerpo)}</p>
-<p style="margin:0 0 24px"><a href="${esc(enlace)}" style="background:#0b8f78;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:bold">Abrir en la app</a></p>
-<p style="font-size:12px;color:#6e6e73;margin:0">Aviso autom\xE1tico del sistema de vi\xE1ticos, generado por una acci\xF3n de ${esc(c.yo.nombre)}. Puedes desactivar estos correos en Mi perfil.</p>
+<h2 style="font-size:18px;margin:0 0 12px">${esc2(asunto)}</h2>
+<p style="font-size:14px;line-height:1.5;margin:0 0 20px">${esc2(cuerpo)}</p>
+<p style="margin:0 0 24px"><a href="${esc2(enlace)}" style="background:#0b8f78;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:bold">Abrir en la app</a></p>
+<p style="font-size:12px;color:#6e6e73;margin:0">Aviso autom\xE1tico del sistema de vi\xE1ticos, generado por una acci\xF3n de ${esc2(c.yo.nombre)}. Puedes desactivar estos correos en Mi perfil.</p>
 </div>`
         });
         enviados++;
@@ -1244,6 +1423,11 @@ Enviado por ${c.yo.nombre}.`,
       }
     }
     return { ok: true, enviados, omitidos: ids.length - destinatarios.length, motivos };
+  }
+  function recordatorios(c, a) {
+    exigir(c);
+    if (c.real?.rol !== "admin") throw new ErrorAccion("Solo administraci\xF3n puede enviar los recordatorios");
+    return recordatoriosAnticipos(c.p, { simular: !a.enviar });
   }
   var RFC_RE = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/;
   var UUID_RE = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
@@ -1306,6 +1490,7 @@ Enviado por ${c.yo.nombre}.`,
     marcarPoliza,
     avisar,
     validarSat,
+    recordatorios,
     importarSaldos: (c, a) => {
       try {
         return importarSaldos(c, a);
@@ -1322,7 +1507,7 @@ Enviado por ${c.yo.nombre}.`,
     }
   };
   function soloLectura(reqs) {
-    return reqs.every((r) => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat" || (r.fn === "importarUsuarios" || r.fn === "importarSaldos") && !r.args?.aplicar || r.fn === "q" && r.args?.op === "select");
+    return reqs.every((r) => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat" || r.fn === "recordatorios" && !r.args?.enviar || (r.fn === "importarUsuarios" || r.fn === "importarSaldos") && !r.args?.aplicar || r.fn === "q" && r.args?.op === "select");
   }
   function despachar(p, reqs) {
     let c;
@@ -1352,10 +1537,7 @@ Enviado por ${c.yo.nombre}.`,
 
   // server/core/seed.ts
   var SEMILLA = {
-    ajustes: [
-      { clave: "tolerancia_comprobacion_pct", valor: "10", descripcion: "Porcentaje del anticipo que se reembolsa cuando la comprobaci\xF3n lo rebasa. Lo que pase de ah\xED corre por cuenta del colaborador" },
-      { clave: "dias_max_factura", valor: "30", descripcion: "Antig\xFCedad m\xE1xima (en d\xEDas) de una factura para aceptarla en una comprobaci\xF3n" }
-    ],
+    ajustes: Object.entries(AJUSTES).map(([clave, a]) => ({ clave, valor: a.defecto, descripcion: a.descripcion })),
     divisiones: [
       { codigo: "4105", nombre: "Divisi\xF3n 4105", descripcion: null, activo: true },
       { codigo: "4106", nombre: "Divisi\xF3n 4106", descripcion: null, activo: true }
@@ -1453,11 +1635,11 @@ Enviado por ${c.yo.nombre}.`,
       const t = this.cargar(tabla);
       const orden = Array.from(new Set(idxs)).sort((a, b) => b - a);
       for (const idx of orden) {
-        const num = t.nums[idx];
-        t.hoja.deleteRow(num);
+        const num2 = t.nums[idx];
+        t.hoja.deleteRow(num2);
         t.filas.splice(idx, 1);
         t.nums.splice(idx, 1);
-        for (let i = 0; i < t.nums.length; i++) if (t.nums[i] > num) t.nums[i]--;
+        for (let i = 0; i < t.nums.length; i++) if (t.nums[i] > num2) t.nums[i]--;
       }
     }
     /** Deja la fila en memoria igual que si se hubiera leído de la hoja. */
@@ -1616,14 +1798,40 @@ Enviado por ${c.yo.nombre}.`,
       }]);
     }
     SpreadsheetApp.flush();
+    try {
+      activarRecordatorios();
+    } catch (e) {
+      console.warn("No se pudieron programar los recordatorios; ejecuta activarRecordatorios desde el editor.", e);
+    }
     console.log("Base de datos: " + libro.getUrl());
     console.log("Carpeta de comprobantes: " + DriveApp.getFolderById(p.getProperty("FOLDER_ID")).getUrl());
     console.log("Administrador inicial: " + yo);
     console.log("Siguiente paso: Implementar \u2192 Nueva implementaci\xF3n \u2192 Aplicaci\xF3n web.");
+  }
+  function recordatorios2() {
+    const candado = LockService.getScriptLock();
+    candado.waitLock(3e4);
+    try {
+      const r = recordatoriosAnticipos(plataforma());
+      SpreadsheetApp.flush();
+      console.log("Recordatorios de anticipos: " + JSON.stringify(r));
+      return r;
+    } finally {
+      candado.releaseLock();
+    }
+  }
+  function activarRecordatorios() {
+    ScriptApp.getProjectTriggers().forEach((t) => {
+      if (t.getHandlerFunction() === "recordatorios") ScriptApp.deleteTrigger(t);
+    });
+    ScriptApp.newTrigger("recordatorios").timeBased().everyDays(1).atHour(8).create();
+    console.log("Recordatorios de anticipos: programados todos los d\xEDas entre 8 y 9 de la ma\xF1ana.");
   }
   return __toCommonJS(main_exports);
 })();
 function doGet(e) { return App.doGet(e) }
 function api(json) { return App.api(json) }
 function setup() { return App.setup() }
+function recordatorios() { return App.recordatorios() }
+function activarRecordatorios() { return App.activarRecordatorios() }
 

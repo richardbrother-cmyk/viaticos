@@ -5,6 +5,7 @@ import { Ctx, ejecutar, type Consulta } from "./engine"
 import type { Platform } from "./platform"
 import type { Row } from "./schema"
 import { importarUsuarios, importarSaldos } from "./importar"
+import { recordatoriosAnticipos } from "./recordatorios"
 
 const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"]
 const EXT_PERMITIDAS = /\.(xml|pdf|png|jpe?g|webp|heic|heif|gif)$/i
@@ -252,6 +253,15 @@ function avisar(c: Ctx, a: { userIds: string[]; title: string; body: string; pat
   return { ok: true, enviados, omitidos: ids.length - destinatarios.length, motivos }
 }
 
+// ── Recordatorios de anticipos sin comprobar ─────────────────────────────────
+// Salen solos una vez al día; desde Ajustes, administración puede ver cuántos hay
+// pendientes (enviar: false) o mandarlos en ese momento.
+function recordatorios(c: Ctx, a: { enviar?: boolean }) {
+  exigir(c)
+  if (c.real?.rol !== "admin") throw new ErrorAccion("Solo administración puede enviar los recordatorios")
+  return recordatoriosAnticipos(c.p, { simular: !a.enviar })
+}
+
 // ── Validación de CFDI ante el SAT ───────────────────────────────────────────
 interface CfdiInput { uuid: string; rfcEmisor: string; rfcReceptor: string; total: number }
 const RFC_RE = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/
@@ -310,7 +320,7 @@ export interface Peticion { fn: string; args?: any; como?: string | null }
 export interface Respuesta { data?: any; error?: string }
 
 const ACCIONES: Record<string, (c: Ctx, a: any) => any> = {
-  boot, adminUsuarios, preferenciaCorreo, subir, urlsDeArchivos, borrarArchivos, zipComprobantes, marcarPoliza, avisar, validarSat,
+  boot, adminUsuarios, preferenciaCorreo, subir, urlsDeArchivos, borrarArchivos, zipComprobantes, marcarPoliza, avisar, validarSat, recordatorios,
   importarSaldos: (c, a) => { try { return importarSaldos(c, a) } catch (e: any) { throw new ErrorAccion(e?.message || String(e)) } },
   importarUsuarios: (c, a) => { try { return importarUsuarios(c, a) } catch (e: any) { throw new ErrorAccion(e?.message || String(e)) } },
 }
@@ -318,6 +328,7 @@ const ACCIONES: Record<string, (c: Ctx, a: any) => any> = {
 /** Las lecturas no necesitan candado; cualquier otra petición sí. */
 export function soloLectura(reqs: Peticion[]): boolean {
   return reqs.every(r => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat"
+    || (r.fn === "recordatorios" && !r.args?.enviar)
     || ((r.fn === "importarUsuarios" || r.fn === "importarSaldos") && !r.args?.aplicar) // la revisión previa no escribe
     || (r.fn === "q" && (r.args as Consulta)?.op === "select"))
 }

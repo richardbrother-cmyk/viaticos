@@ -2,39 +2,67 @@
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { clearAjustesCache } from "@/lib/ajustes"
+import { llamar } from "@/lib/gas"
+import { AJUSTES, errorDeAjuste, type DefAjuste } from "../../../../../server/core/negocio"
 import { Toast } from "@/components/ui/Toast"
 import { Skeleton } from "@/components/ui/Skeleton"
 
 interface Ajuste { clave: string; valor: string; descripcion?: string }
+interface Resumen { anticipos: number; personas: number; correos: number; sinCorreo: number; pendientes: number; dias1: number; dias2: number; motivos: string[] }
+const CONOCIDOS = AJUSTES as Record<string, DefAjuste>
+
+const orden = (clave: string) => { const i = Object.keys(CONOCIDOS).indexOf(clave); return i < 0 ? 99 : i }
 
 export default function AjustesPage() {
   const [ajustes,  setAjustes]  = useState<Record<string, Ajuste>>({})
   const [loading,  setLoading]  = useState(true)
   const [saving,   setSaving]   = useState(false)
   const [toast,    setToast]    = useState<string | null>(null)
+  const [resumen,  setResumen]  = useState<Resumen | null>(null)
+  const [enviando, setEnviando] = useState(false)
 
   const load = async () => {
     const sb = createClient()
     const { data } = await sb.from("ajustes").select("*").order("clave")
     const map: Record<string,Ajuste> = {}
-    ;(data || []).forEach((a: any) => { map[a.clave] = a })
+    // Los ajustes que la app conoce aparecen siempre, aunque la hoja todavía no tenga su fila
+    Object.entries(CONOCIDOS).forEach(([clave, d]) => { map[clave] = { clave, valor: d.defecto, descripcion: d.descripcion } })
+    ;(data || []).forEach((a: any) => { map[a.clave] = { ...a, valor: String(a.valor ?? ""), descripcion: CONOCIDOS[a.clave]?.descripcion || a.descripcion } })
     setAjustes(map)
     setLoading(false)
   }
-  useEffect(()=>{ load() },[])
+  const revisar = async () => {
+    try { setResumen(await llamar<Resumen>("recordatorios", { enviar: false })) } catch { setResumen(null) }
+  }
+  useEffect(()=>{ load(); revisar() },[])
+
+  const enviarAhora = async () => {
+    setEnviando(true)
+    try {
+      const r = await llamar<Resumen>("recordatorios", { enviar: true })
+      avisar(r.correos
+        ? `✓ ${r.correos} ${r.correos === 1 ? "correo enviado" : "correos enviados"}${r.pendientes ? ` · ${r.pendientes} quedaron para mañana` : ""}`
+        : r.motivos[0] ? `⚠ ${r.motivos[0]}` : "No había recordatorios por enviar")
+    } catch (e) { avisar(`⚠ ${(e as Error).message}`) }
+    await revisar()
+    setEnviando(false)
+  }
+  const avisar = (m: string) => { setToast(m); setTimeout(()=>setToast(null),4000) }
 
   const guardar = async (clave: string) => {
+    const a = ajustes[clave]
+    const mal = errorDeAjuste(clave, a.valor)
+    if (mal) { avisar(`⚠ ${mal}`); return }
     setSaving(true)
     const sb = createClient()
-    const a = ajustes[clave]
-    await sb.from("ajustes").upsert({
-      clave, valor: a.valor, descripcion: a.descripcion,
+    const { error } = await sb.from("ajustes").upsert({
+      clave, valor: a.valor.trim(), descripcion: a.descripcion,
       updated_at: new Date().toISOString(),
     })
     clearAjustesCache()
     setSaving(false)
-    setToast(`✓ ${clave} actualizado`)
-    setTimeout(()=>setToast(null),3000)
+    avisar(error ? `⚠ ${error.message}` : `✓ ${CONOCIDOS[clave]?.etiqueta || clave} actualizado`)
+    if (!error && clave.startsWith("alerta_anticipo")) revisar()
   }
 
   const update = (clave: string, valor: string) => {
@@ -67,19 +95,24 @@ export default function AjustesPage() {
         </div>
       ) : (
         <div style={{display:"grid",gap:14,maxWidth:600}}>
-          {Object.values(ajustes).map(a => (
+          {Object.values(ajustes).sort((x, y) => orden(x.clave) - orden(y.clave)).map(a => (
             <div key={a.clave} className="card">
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:14}}>
                 <div style={{flex:1,minWidth:0}}>
-                  <div style={{fontWeight:600,fontSize:14,marginBottom:4}}>{a.clave}</div>
+                  <div style={{fontWeight:600,fontSize:14,marginBottom:4}}>{CONOCIDOS[a.clave]?.etiqueta || a.clave}</div>
                   {a.descripcion && (
                     <div style={{fontSize:12,color:"var(--text-3)",marginBottom:10,lineHeight:1.5}}>
                       {a.descripcion}
                     </div>
                   )}
-                  <input className="input" type="text" value={a.valor}
-                    onChange={e => update(a.clave, e.target.value)}
-                    style={{maxWidth:200}}/>
+                  <div style={{display:"flex",alignItems:"center",gap:8}}>
+                    <input className="input" aria-label={CONOCIDOS[a.clave]?.etiqueta || a.clave}
+                      type={CONOCIDOS[a.clave] ? "number" : "text"} inputMode={CONOCIDOS[a.clave] ? "decimal" : undefined}
+                      min={CONOCIDOS[a.clave]?.min} max={CONOCIDOS[a.clave]?.max} value={a.valor}
+                      onChange={e => update(a.clave, e.target.value)}
+                      style={{maxWidth:CONOCIDOS[a.clave] ? 110 : 200}}/>
+                    {CONOCIDOS[a.clave] && <span style={{fontSize:13,color:"var(--text-3)"}}>{CONOCIDOS[a.clave].unidad}</span>}
+                  </div>
                 </div>
                 <button className="btn primary" disabled={saving}
                   onClick={()=>guardar(a.clave)}>
@@ -88,11 +121,24 @@ export default function AjustesPage() {
               </div>
             </div>
           ))}
-          {Object.values(ajustes).length === 0 && (
-            <div className="card" style={{padding:40,textAlign:"center",color:"var(--text-3)"}}>
-              Sin ajustes configurados. Ejecuta create-ajustes.sql en Supabase.
+          <div className="card">
+            <div style={{fontWeight:600,fontSize:14,marginBottom:4}}>Recordatorios de anticipos sin comprobar</div>
+            <div style={{fontSize:12,color:"var(--text-3)",marginBottom:12,lineHeight:1.5}}>
+              Salen solos una vez al día, por la mañana. Cada aviso se manda una sola vez por anticipo, a quien lo pidió
+              (o a quien administra sus viáticos si no tiene correo).
             </div>
-          )}
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap"}}>
+              <div style={{fontSize:13}}>
+                {!resumen ? "Sin información de avisos pendientes."
+                  : !resumen.dias1 && !resumen.dias2 ? "Los dos avisos están desactivados."
+                  : resumen.anticipos === 0 ? "Hoy no hay avisos por enviar."
+                  : `Hoy ${resumen.anticipos === 1 ? "hay 1 anticipo" : `hay ${resumen.anticipos} anticipos`} con aviso por enviar, de ${resumen.personas === 1 ? "1 persona" : `${resumen.personas} personas`}${resumen.sinCorreo ? ` (${resumen.sinCorreo} sin correo a dónde avisar)` : ""}.`}
+              </div>
+              <button className="btn" disabled={enviando || !resumen?.anticipos} onClick={enviarAhora}>
+                {enviando ? "Enviando…" : "Enviar ahora"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </>

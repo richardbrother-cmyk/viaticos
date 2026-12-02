@@ -9,6 +9,7 @@ import type { Platform, HttpReq } from "../core/platform"
 import { SCHEMA } from "../core/schema"
 import { SEMILLA } from "../core/seed"
 import { SheetsStore } from "./sheets"
+import { recordatoriosAnticipos } from "../core/recordatorios"
 
 declare const SpreadsheetApp: any, PropertiesService: any, Session: any, Utilities: any, ScriptApp: any,
   MailApp: any, UrlFetchApp: any, DriveApp: any, LockService: any, HtmlService: any, console: any
@@ -146,8 +147,34 @@ export function setup() {
     }])
   }
   SpreadsheetApp.flush()
+  try { activarRecordatorios() } catch (e) { console.warn("No se pudieron programar los recordatorios; ejecuta activarRecordatorios desde el editor.", e) }
   console.log("Base de datos: " + libro.getUrl())
   console.log("Carpeta de comprobantes: " + DriveApp.getFolderById(p.getProperty("FOLDER_ID")).getUrl())
   console.log("Administrador inicial: " + yo)
   console.log("Siguiente paso: Implementar → Nueva implementación → Aplicación web.")
+}
+
+/**
+ * Revisa los anticipos sin comprobar y manda los recordatorios que toquen.
+ * La ejecuta sola, una vez al día, el disparador que crea activarRecordatorios.
+ */
+export function recordatorios() {
+  const candado = LockService.getScriptLock()
+  candado.waitLock(30000)
+  try {
+    const r = recordatoriosAnticipos(plataforma())
+    SpreadsheetApp.flush()
+    console.log("Recordatorios de anticipos: " + JSON.stringify(r))
+    return r
+  } finally { candado.releaseLock() }
+}
+
+/**
+ * Programa los recordatorios diarios. Ejecutar una vez desde el editor de Apps Script
+ * (menú Ejecutar → activarRecordatorios). Se puede volver a correr: no duplica el disparador.
+ */
+export function activarRecordatorios() {
+  ScriptApp.getProjectTriggers().forEach((t: any) => { if (t.getHandlerFunction() === "recordatorios") ScriptApp.deleteTrigger(t) })
+  ScriptApp.newTrigger("recordatorios").timeBased().everyDays(1).atHour(8).create()
+  console.log("Recordatorios de anticipos: programados todos los días entre 8 y 9 de la mañana.")
 }

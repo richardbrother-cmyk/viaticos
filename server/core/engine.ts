@@ -6,7 +6,7 @@
 
 import type { Platform, Store } from "./platform"
 import { SCHEMA, RELS, TABLAS_PUBLICAS, type Row } from "./schema"
-import { anticiposSinComprobar, mensajeAnticipoBloqueado, adminCubre, divisionesDe, leerToleranciaPct } from "./negocio"
+import { anticiposSinComprobar, mensajeAnticipoBloqueado, adminCubre, divisionesDe, leerToleranciaPct, errorDeAjuste } from "./negocio"
 
 export interface Filtro { col: string; op: string; val: any; neg?: boolean }
 export interface Consulta {
@@ -109,6 +109,12 @@ export class Ctx {
 const CATALOGOS = ["centros", "divisiones", "limites_gasto", "cuentas_contables", "ajustes"]
 const ESTADOS_DE_APROBACION = ["autorizado", "validado", "liberado"]
 
+/** Un ajuste de los que la app conoce tiene que traer un número dentro de sus límites. */
+function ajusteValido(r: Row): void {
+  const error = errorDeAjuste(String(r.clave), r.valor)
+  if (error) throw new ErrorApp(error, "23514")
+}
+
 /** El reembolso por excedente de una comprobación no puede pasar de la tolerancia sobre el anticipo. */
 function excedenteDentroDelTope(c: Ctx, r: Row): void {
   const aFavor = parseFloat(String(r.excedente_a_favor ?? 0)) || 0
@@ -144,8 +150,11 @@ const Reglas = {
     return false
   },
   insertar(c: Ctx, t: string, r: Row): boolean {
+    if (t === "ajustes" && c.esAdmin) ajusteValido(r)
     if (CATALOGOS.includes(t)) return c.esAdmin
     if (t === "solicitudes") {
+      // Los sellos de los recordatorios solo los pone el servidor
+      if (r.alerta_1_at || r.alerta_2_at) return false
       if (r.origen === "excedente") return reembolsoDeExcedenteValido(c, r)
       if (r.usuario_id !== c.uid || r.status !== "solicitado") return false
       // El reembolso por excedente de una comprobación no puede pasar de la tolerancia sobre el anticipo
@@ -160,6 +169,7 @@ const Reglas = {
   },
   /** `antes` es la fila actual; `despues`, cómo quedaría. */
   actualizar(c: Ctx, t: string, antes: Row, despues: Row): boolean | "omitir" {
+    if (t === "ajustes" && c.esAdmin) ajusteValido(despues)
     if (CATALOGOS.includes(t)) return c.esAdmin || "omitir"
     if (t === "usuarios") {
       if (!c.esAdmin) return "omitir"
@@ -194,6 +204,8 @@ const Reglas = {
       const privilegiado = ["admin", "demo", "tesoreria"].includes(c.rol) || c.esMiEquipo(antes.usuario_id)
       if (!privilegiado && antes.usuario_id !== c.uid) return "omitir"
       if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false
+      // Los sellos de los recordatorios solo los pone el servidor
+      if ((despues.alerta_1_at ?? null) !== (antes.alerta_1_at ?? null) || (despues.alerta_2_at ?? null) !== (antes.alerta_2_at ?? null)) return false
       // El vínculo de un reembolso por excedente no se toca, y el importe a favor no puede subir
       if ((despues.origen ?? null) !== (antes.origen ?? null) || (despues.excedente_de ?? null) !== (antes.excedente_de ?? null)) return false
       if ((parseFloat(String(despues.excedente_a_favor ?? 0)) || 0) > (parseFloat(String(antes.excedente_a_favor ?? 0)) || 0) + 0.01) excedenteDentroDelTope(c, despues)

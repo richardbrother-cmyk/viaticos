@@ -180,3 +180,11 @@ El nombre de la empresa y del producto están en `src/lib/brand.ts`; el logotipo
 - Para cambiar la tolerancia en una instalación existente, agrega en la hoja `ajustes` una fila con clave `tolerancia_comprobacion_pct` y el porcentaje en `valor`.
 
 Las pólizas se pueden filtrar por **división** (la de la persona), además de centro, tipo y captura en SAP.
+
+## Recordatorios de anticipos sin comprobar
+
+Una vez al día el sistema revisa los anticipos ya pagados que siguen con saldo y sin comprobación en proceso, y manda un correo a quien lo pidió (o a quien administra sus viáticos, si no tiene correo): el primer aviso a los 7 días de liberado y el segundo a los 20. Cada aviso se manda una sola vez por anticipo; los días se cuentan desde que tesorería lo liberó (en un saldo inicial, desde que se cargó).
+
+- Los días de cada aviso y la tolerancia por comprobar de más se cambian en **Ajustes del sistema**. Con 0 un aviso queda apagado.
+- En esa misma pantalla, administración ve cuántos avisos hay por enviar y puede mandarlos en el momento con **Enviar ahora**.
+- Para que salgan solos hay que programarlos una vez: en el editor de Apps Script, ejecutar la función `activarRecordatorios` (pide autorizar el permiso para crear disparadores). Corren todos los días entre 8 y 9 de la mañana. En una instalación nueva lo hace `setup`.

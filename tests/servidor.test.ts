@@ -3,6 +3,7 @@ import { despachar, soloLectura, type Peticion } from "../server/core/actions"
 import { parseSelect } from "../server/core/engine"
 import { MemoryStore, datosDemo, plataformaDemo, type Correo } from "../server/mock/memory"
 import { SheetsStore } from "../server/gas/sheets"
+import { recordatoriosAnticipos } from "../server/core/recordatorios"
 import { LibroFalso } from "./hoja-falsa"
 
 let store: MemoryStore, correos: Correo[], quien: string, archivos: Record<string, any>
@@ -116,7 +117,7 @@ describe("reglas de acceso (equivalentes al RLS original)", () => {
     expect(q({ table: "cuentas_contables", op: "insert", values: nueva }).error).toBeNull()
     expect(q({ table: "ajustes", op: "upsert", values: { clave: "dias_max_factura", valor: "45" } }).error).toBeNull()
     expect(q({ table: "ajustes", op: "upsert", values: { clave: "nuevo", valor: "1" } }).error).toBeNull()
-    expect(store.rows("ajustes").map(a => a.valor)).toEqual(["10", "45", "1"])
+    expect(store.rows("ajustes").map(a => a.valor)).toEqual(["10", "7", "20", "45", "1"])
     q({ table: "usuarios", op: "update", values: { rol: "demo" }, filters: [eq("id", "contador")] })
     como("contador")
     expect(q({ table: "usuarios", op: "update", values: { rol: "admin" }, filters: [eq("id", "usuario")] }).error).toBeTruthy()
@@ -525,5 +526,62 @@ describe("dar correo a quien era administrado", () => {
     expect(upd({ correo: "oscar@demo.test", administrado_por: null }).error).toBeNull()
     como("oscar"); expect(llamar("boot").usuario.nombre).toBe("Óscar López")
     como("tesoreria"); expect(llamar("boot").administrados).toEqual([])
+  })
+})
+
+describe("recordatorios de anticipos sin comprobar", () => {
+  const plat = () => plataformaDemo({ store, email: () => quien, correos, archivos })
+  const correr = () => recordatoriosAnticipos(plat())
+  const fila = (id: string) => store.rows("solicitudes").find(s => s.id === id)!
+
+  it("manda el primer aviso a los 7 días y el segundo a los 20, una sola vez cada uno", () => {
+    // ANT-2026-1005 se liberó hace 9 días (primer aviso); ANT-2026-1006 hace 22, pero tiene su comprobación ya pagada y saldo
+    const r = correr()
+    expect(r).toMatchObject({ anticipos: 2, personas: 2, correos: 2, dias1: 7, dias2: 20 })
+    const deUsuario = correos.find(c => c.to === "usuario@demo.test")!
+    expect(deUsuario.subject).toBe("Viáticos Zapata · Tienes un anticipo sin comprobar")
+    expect(deUsuario.text).toMatch(/ANT-2026-1005.*hace 9 días.*\$9,000\.00/)
+    expect(correos.find(c => c.to === "colaborador@demo.test")!.subject).toMatch(/Segundo aviso/)
+    expect(fila("ANT-2026-1005").alerta_1_at).toBeTruthy()
+    expect(fila("ANT-2026-1005").alerta_2_at).toBeFalsy()
+    expect(fila("ANT-2026-1006").alerta_2_at).toBeTruthy()
+    expect(store.rows("notificaciones").filter(n => n.tipo === "recordatorio")).toHaveLength(2)
+    // Al día siguiente no se repite nada
+    expect(correr()).toMatchObject({ anticipos: 0, correos: 0 })
+    expect(correos).toHaveLength(2)
+  })
+  it("respeta los días de Ajustes, y con 0 el aviso queda apagado", () => {
+    como("admin")
+    const poner = (clave: string, valor: string) => q({ table: "ajustes", op: "upsert", values: { clave, valor } })
+    expect(poner("alerta_anticipo_dias_1", "0").error).toBeNull()
+    expect(poner("alerta_anticipo_dias_2", "25").error).toBeNull()
+    expect(correr()).toMatchObject({ anticipos: 0, correos: 0, dias1: 0, dias2: 25 })
+    expect(poner("alerta_anticipo_dias_2", "9").error).toBeNull()
+    expect(correr().anticipos).toBe(2)
+    expect(correos.every(c => /Segundo aviso/.test(c.subject))).toBe(true)
+    expect(poner("alerta_anticipo_dias_1", "siete").error.message).toMatch(/número entero entre 0 y 365/)
+    expect(poner("tolerancia_comprobacion_pct", "150").error.message).toMatch(/entre 0 y 100/)
+    expect(poner("tolerancia_comprobacion_pct", "12.5").error).toBeNull()
+  })
+  it("no avisa si ya hay una comprobación en proceso, y a quien no tiene correo le avisa a su administrador", () => {
+    como("usuario")
+    expect(q({ table: "solicitudes", op: "insert", values: { id: "COM-R1", tipo: "comprobacion", concepto: "x", usuario_id: "usuario", monto: 100, status: "solicitado", anticipo_ref: "ANT-2026-1005" } }).error).toBeNull()
+    const u = store.rows("usuarios").find(x => x.id === "colaborador")!
+    u.correo = null; u.administrado_por = "gerente"
+    const r = correr()
+    expect(r).toMatchObject({ anticipos: 1, correos: 1 })
+    expect(correos[0].to).toBe("gerente@demo.test")
+    expect(correos[0].subject).toMatch(/^Viáticos Zapata · .+: Segundo aviso · Tienes un anticipo sin comprobar$/)
+  })
+  it("la simulación no manda ni marca; solo administración la puede pedir, y nadie toca los sellos a mano", () => {
+    expect(() => llamar("recordatorios", { enviar: true })).toThrow(/Solo administración/)
+    como("admin")
+    expect(llamar("recordatorios", {})).toMatchObject({ anticipos: 2, correos: 0 })
+    expect(correos).toHaveLength(0)
+    expect(soloLectura([{ fn: "recordatorios", args: {} }])).toBe(true)
+    expect(soloLectura([{ fn: "recordatorios", args: { enviar: true } }])).toBe(false)
+    expect(llamar("recordatorios", { enviar: true }).correos).toBe(2)
+    como("usuario")
+    expect(q({ table: "solicitudes", op: "update", values: { alerta_1_at: null }, filters: [eq("id", "ANT-2026-1005")] }).error).toBeTruthy()
   })
 })

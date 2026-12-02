@@ -2,11 +2,10 @@
 // Son un punto de partida: el catálogo de cuentas y las divisiones se sustituyen
 // por los reales desde Administración (o pegándolos directo en la hoja).
 
+import { AJUSTES } from "./negocio"
+
 export const SEMILLA = {
-  ajustes: [
-    { clave: "tolerancia_comprobacion_pct", valor: "10", descripcion: "Porcentaje del anticipo que se reembolsa cuando la comprobación lo rebasa. Lo que pase de ahí corre por cuenta del colaborador" },
-    { clave: "dias_max_factura", valor: "30", descripcion: "Antigüedad máxima (en días) de una factura para aceptarla en una comprobación" },
-  ],
+  ajustes: Object.entries(AJUSTES).map(([clave, a]) => ({ clave, valor: a.defecto, descripcion: a.descripcion })),
   divisiones: [
     { codigo: "4105", nombre: "División 4105", descripcion: null, activo: true },
     { codigo: "4106", nombre: "División 4106", descripcion: null, activo: true },

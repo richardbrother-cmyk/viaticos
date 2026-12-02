@@ -24,6 +24,8 @@ await esbuild({
     "function doGet(e) { return App.doGet(e) }",
     "function api(json) { return App.api(json) }",
     "function setup() { return App.setup() }",
+    "function recordatorios() { return App.recordatorios() }",
+    "function activarRecordatorios() { return App.activarRecordatorios() }",
   ].join("\n") + "\n" },
 })
 

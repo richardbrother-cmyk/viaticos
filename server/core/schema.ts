@@ -58,6 +58,7 @@ export const SCHEMA: Record<string, TableDef> = {
       anticipo_ref: "s", motivo_rechazo: "s", notas: "s", comprobantes: "n", centro_id: "s", division: "s", capturado_por: "s", origen: "s", anticipo_ref_externo: "s",
       poliza_sap: "s", poliza_capturada_por: "s", poliza_capturada_at: "s",
       excedente_a_favor: "n", excedente_no_reconocido: "n", excedente_de: "s",
+      alerta_1_at: "s", alerta_2_at: "s",
       fecha: "s", created_at: "s",
     },
     defaults: { saldo_pendiente: 0, comprobantes: 0, fecha: "now", created_at: "now" },
