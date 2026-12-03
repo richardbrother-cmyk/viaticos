@@ -75,13 +75,17 @@ async function runOCR(file: File): Promise<{ text: string; total: number; cuenta
 
 interface Props {
   solicitudId?: string
+  /** Solicitud que se está corrigiendo: sus propias facturas no cuentan como repetidas. */
+  propia?: string
   catalogoGastos: Array<{ cuenta: string; nombre: string }>
   onAdd: (items: CfdItem[]) => void
 }
 
-export function CompUploader({ solicitudId, catalogoGastos, onAdd }: Props) {
+export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Props) {
   const [uploading, setUploading] = useState(false)
   const [ocrProgress, setOcrProgress] = useState<string | null>(null)
+  const [avance, setAvance] = useState<string | null>(null)
+  const [sinSubir, setSinSubir] = useState<string[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
 
   const checkDuplicate = async (uuid: string): Promise<string | null> => {
@@ -90,8 +94,7 @@ export function CompUploader({ solicitudId, catalogoGastos, onAdd }: Props) {
     const { data } = await sb.from("comprobantes_cfdi")
       .select("solicitud_id")
       .eq("uuid", uuid)
-      .limit(1)
-    return data && data.length > 0 ? "Ya comprobado" : null
+    return (data || []).some((d: any) => d.solicitud_id !== propia) ? "Ya comprobado" : null
   }
 
   const processFiles = useCallback(async (files: FileList | null) => {
@@ -100,6 +103,11 @@ export function CompUploader({ solicitudId, catalogoGastos, onAdd }: Props) {
     const sb = createClient()
     const { data: { user } } = await sb.auth.getUser()
     if (!user) { setUploading(false); return }
+    setSinSubir([])
+    const fallidos: string[] = []
+    const porSubir = Array.from(files).filter(f => /\.(xml|pdf)$/i.test(f.name) || f.type.startsWith("image/")).length
+    let subidos = 0
+    setAvance(porSubir > 1 ? `Subiendo archivos: 0 de ${porSubir}…` : null)
 
     // Cada archivo se procesa al mismo tiempo que los demás, y dentro de cada uno la
     // subida a Drive corre a la par de las consultas (catálogo, duplicado, antigüedad):
@@ -113,12 +121,18 @@ export function CompUploader({ solicitudId, catalogoGastos, onAdd }: Props) {
       const ext = file.name.split(".").pop()
       const path = `${solicitudId || "tmp"}/${Date.now()}-${n}.${ext}`
       // ruta del archivo en Drive; el enlace se pide al mostrarlo
-      const subida = sb.storage.from(BUCKET_COMPROBANTES).upload(path, file, { upsert: true })
-        .then(({ data }) => data?.path ?? null)
+      // Un comprobante sin su archivo no sirve para validar: si no se pudo guardar, no se agrega
+      const subida: Promise<string> = sb.storage.from(BUCKET_COMPROBANTES).upload(path, file, { upsert: true }).then(({ data }) => {
+        subidos++
+        if (porSubir > 1) setAvance(`Subiendo archivos: ${subidos} de ${porSubir}…`)
+        if (!data?.path) { fallidos.push(file.name); throw new Error("sin archivo") }
+        return data.path
+      })
+      subida.catch(() => null) // el fallo se atiende donde se espera la subida
 
       if (isXml) {
         const parsed = parseCFDIXml(await file.text())
-        if (!parsed) { await subida; return null }
+        if (!parsed) { await subida.catch(() => null); return null }
         const [archivoUrl, cuenta, motivoDup, diasMax] = await Promise.all([
           subida,
           normalizaCuentaAsync(parsed.cuenta, catalogoGastos), // marcador (__alimentos__) → cuenta real del catálogo
@@ -195,7 +209,9 @@ export function CompUploader({ solicitudId, catalogoGastos, onAdd }: Props) {
     if (fileRef.current) fileRef.current.value = ""
     setUploading(false)
     setOcrProgress(null)
-  }, [solicitudId, onAdd])
+    setAvance(null)
+    setSinSubir(fallidos)
+  }, [solicitudId, propia, onAdd])
 
   return (
     <div className="card form-section">
@@ -212,12 +228,20 @@ export function CompUploader({ solicitudId, catalogoGastos, onAdd }: Props) {
         onDrop={e => { e.preventDefault(); e.currentTarget.classList.remove("over"); processFiles(e.dataTransfer.files) }}>
         <div className="dropzone-icon">{uploading ? <Loader2 size={22} strokeWidth={1.75} className="spin"/> : <UploadCloud size={22} strokeWidth={1.75}/>}</div>
         <div className="dropzone-title">
-          {ocrProgress ? ocrProgress : uploading ? "Procesando…" : "Arrastra archivos aquí o toca para elegir"}
+          {avance ? avance : ocrProgress ? ocrProgress : uploading ? "Procesando…" : "Arrastra archivos aquí o toca para elegir"}
         </div>
         <div className="dropzone-text">XML (CFDI), PDF o imagen del ticket</div>
         <input ref={fileRef} type="file" accept=".xml,.pdf,image/*" multiple hidden
           onChange={e => processFiles(e.target.files)} />
       </div>
+      {sinSubir.length > 0 && (
+        <div className="notice warn" role="alert" style={{ marginTop: 12 }}>
+          <div>
+            <b>{sinSubir.length === 1 ? "Un archivo no se pudo guardar y no se agregó" : `${sinSubir.length} archivos no se pudieron guardar y no se agregaron`}.</b>{" "}
+            Vuelve a elegirlos para subirlos de nuevo: {sinSubir.join(", ")}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -73,18 +73,36 @@ async function reducirImagen(file: File): Promise<Blob> {
   } catch { return file }
 }
 
+let filaDeSubidas: Promise<unknown> = Promise.resolve()
+
 function almacen() {
   return {
-    async upload(path: string, file: File, _o?: unknown): Promise<Res<{ path: string } | null>> {
-      try {
-        const blob = await reducirImagen(file)
-        const cambio = blob !== file
-        const data = await llamar<{ path: string }>("subir", {
-          ruta: path, nombre: cambio ? file.name.replace(/\.[^.]+$/, "") + ".jpg" : file.name,
-          mime: blob.type || file.type || "application/octet-stream", base64: await aBase64(blob),
-        }, true)
-        return { data, error: null }
-      } catch (e) { return { data: null, error: { message: (e as Error).message } } }
+    // Las subidas van de una en una: el servidor atiende una escritura a la vez, y si se mandan
+    // diez archivos juntos los últimos se quedan esperando turno hasta que el servidor los rechaza.
+    // Si aun así una falla (red, servidor ocupado), se reintenta antes de darla por perdida.
+    upload(path: string, file: File, _o?: unknown): Promise<Res<{ path: string } | null>> {
+      const tarea = filaDeSubidas.then(async (): Promise<Res<{ path: string } | null>> => {
+        let ultimo = "No se pudo subir el archivo"
+        for (let intento = 0; intento < 3; intento++) {
+          if (intento) await new Promise(r => setTimeout(r, 1500 * intento))
+          try {
+            const blob = await reducirImagen(file)
+            const cambio = blob !== file
+            const data = await llamar<{ path: string }>("subir", {
+              ruta: path, nombre: cambio ? file.name.replace(/\.[^.]+$/, "") + ".jpg" : file.name,
+              mime: blob.type || file.type || "application/octet-stream", base64: await aBase64(blob),
+            }, true)
+            if (data?.path) return { data, error: null }
+          } catch (e) {
+            ultimo = (e as Error).message
+            // Un archivo que el servidor no acepta (tipo, tamaño) no mejora por insistir
+            if (/no permitido|pesa más|vacío|Sesión/i.test(ultimo)) break
+          }
+        }
+        return { data: null, error: { message: ultimo } }
+      })
+      filaDeSubidas = tarea.catch(() => null)
+      return tarea
     },
     async createSignedUrls(rutas: string[], _s?: number): Promise<Res<{ path: string; signedUrl: string | null }[]>> {
       try {

@@ -52,7 +52,8 @@ export default function NuevoReembolsoPage() {
     const { data: { user } } = await sb.auth.getUser()
     if (!user) return
 
-    // Los archivos se procesan a la vez, y la subida a Drive corre a la par de las consultas
+    const fallidos: string[] = []
+    // Los archivos se procesan a la vez; las subidas a Drive salen de una en una
     const procesar = async (file: File, n: number): Promise<ItemConObs | null> => {
       const isXml = file.name.toLowerCase().endsWith(".xml")
       const isPdf = file.name.toLowerCase().endsWith(".pdf")
@@ -61,8 +62,10 @@ export default function NuevoReembolsoPage() {
 
       const ext = file.name.split(".").pop()
       const path = `${user.id}/${Date.now()}-${n}.${ext}`
-      const subida = sb.storage.from(BUCKET_COMPROBANTES).upload(path, file, { upsert: true })
-        .then(({ data }) => data?.path ?? null)
+      // Un comprobante sin su archivo no sirve para validar: si no se pudo guardar, no se agrega
+      const subida: Promise<string> = sb.storage.from(BUCKET_COMPROBANTES).upload(path, file, { upsert: true })
+        .then(({ data }) => { if (!data?.path) { fallidos.push(file.name); throw new Error("sin archivo") } return data.path })
+      subida.catch(() => null)
 
       if (!isXml) {
         return {
@@ -73,7 +76,7 @@ export default function NuevoReembolsoPage() {
       }
 
       const parsed = parseCFDIXml(await file.text())
-      if (!parsed) { showToast(`XML inválido: ${file.name}`, false); await subida; return null }
+      if (!parsed) { showToast(`XML inválido: ${file.name}`, false); await subida.catch(() => null); return null }
       const [archivoUrl, cuenta, motivoDup, diasMax] = await Promise.all([
         subida,
         normalizaCuentaAsync(parsed.cuenta, catalogoGastos),
@@ -98,6 +101,7 @@ export default function NuevoReembolsoPage() {
 
     setProcesando(true)
     const resultados = await Promise.all(Array.from(files).map((f, n) => procesar(f, n).catch(() => null)))
+    if (fallidos.length) showToast(`⚠ No se pudo guardar ${fallidos.join(", ")}. Vuelve a elegirlo para subirlo de nuevo`, false)
     // El mismo XML elegido dos veces en una sola tanda también cuenta como repetido
     const vistos = new Set<string>()
     const nuevos = resultados.filter((x): x is ItemConObs => !!x).map(it => {

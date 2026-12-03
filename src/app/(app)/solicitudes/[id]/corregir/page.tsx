@@ -2,13 +2,14 @@
 import { recalcularAnticipo, saldoSinContar } from "@/lib/anticipos"
 import { getToleranciaPct } from "@/lib/ajustes"
 import { calcularExcedente } from "../../../../../../server/core/negocio"
-import { AlertTriangle, Plus, RotateCcw, Send } from "lucide-react"
+import { AlertTriangle, Paperclip, RotateCcw, Send } from "lucide-react"
+import { CompUploader } from "@/components/ui/CompUploader"
+import { BUCKET_COMPROBANTES } from "@/lib/archivos"
 import { Toast } from "@/components/ui/Toast"
-import { useState, useEffect, useRef, useCallback } from "react"
+import { useState, useEffect } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
-import { parseCFDIXml } from "@/lib/cfdi"
 import { useCatalogos } from "@/hooks/useCatalogos"
 import { isComidas } from "@/lib/cuentaComidas"
 import { avisarPendiente, quienAutoriza } from "@/lib/notify"
@@ -21,11 +22,11 @@ export default function CorregirComprobacionPage() {
   const router  = useRouter()
   const { id }  = useParams<{ id: string }>()
   const { catalogoGastos } = useCatalogos()
-  const fileRef = useRef<HTMLInputElement>(null)
 
   const [solicitud, setSolicitud]   = useState<any>(null)
   const [items,     setItems]       = useState<ItemConObs[]>([])
   const [enviando,  setEnviando]    = useState(false)
+  const [adjuntando, setAdjuntando] = useState<number | null>(null)
   const [toast,     setToast]       = useState<{ msg: string; ok: boolean } | null>(null)
 
   const showToast = (msg: string, ok = true) => { setToast({msg,ok}); setTimeout(()=>setToast(null),4000) }
@@ -49,21 +50,22 @@ export default function CorregirComprobacionPage() {
       })
   }, [id, router])
 
-  const handleFiles = useCallback(async (files: FileList | null) => {
-    if (!files) return
-    for (const file of Array.from(files)) {
-      if (!file.name.toLowerCase().endsWith(".xml")) continue
-      const text = await file.text()
-      const parsed = parseCFDIXml(text)
-      if (!parsed) { showToast(`XML inválido: ${file.name}`, false); continue }
-      setItems(prev => [...prev, { ...parsed, duplicado: false } as ItemConObs])
-    }
-    if (fileRef.current) fileRef.current.value = ""
-  }, [])
+  // Adjunta (o reemplaza) el archivo de un comprobante que ya está en la lista
+  const adjuntar = async (i: number, file: File | null) => {
+    if (!file) return
+    setAdjuntando(i)
+    const sb = createClient()
+    const { data } = await sb.storage.from(BUCKET_COMPROBANTES).upload(`${id}/${Date.now()}-a${i}.${file.name.split(".").pop()}`, file, { upsert: true })
+    setAdjuntando(null)
+    if (!data?.path) { showToast(`⚠ No se pudo guardar ${file.name}. Intenta de nuevo`, false); return }
+    setItems(prev => prev.map((x, j) => j === i ? { ...x, archivoUrl: data.path } : x))
+  }
 
   const handleReenviar = async () => {
     const validos = items.filter(i => !i.duplicado)
     if (!validos.length) { showToast("⚠ Sin comprobantes válidos", false); return }
+    const sinArchivo = validos.filter(it => !it.archivoUrl)
+    if (sinArchivo.length) { showToast(`⚠ ${sinArchivo.length === 1 ? "Un comprobante no tiene" : `${sinArchivo.length} comprobantes no tienen`} archivo: adjúntalo o quítalo de la lista`, false); return }
 
     const sinObs = validos.filter(it => isComidas(it.cuenta, catalogoGastos) && !it.observaciones?.trim())
     if (sinObs.length) { showToast("⚠ Indica comensales en los gastos de alimentos", false); return }
@@ -152,15 +154,10 @@ export default function CorregirComprobacionPage() {
         </div>
       )}
 
-      {/* Add more comprobantes */}
-      <div className="card" style={{marginBottom:16,border:"2px dashed var(--border)",
-        textAlign:"center",padding:"20px",cursor:"pointer"}}
-        onClick={()=>fileRef.current?.click()}>
-        <div style={{marginBottom:6,color:"var(--text-3)",display:"flex",justifyContent:"center"}}><Plus size={24} strokeWidth={1.75}/></div>
-        <div style={{fontWeight:600,fontSize:13}}>Agregar o reemplazar XMLs</div>
-        <div style={{fontSize:12,color:"var(--text-3)"}}>Haz clic o arrastra archivos XML</div>
-        <input ref={fileRef} type="file" accept=".xml" multiple hidden
-          onChange={e=>handleFiles(e.target.files)}/>
+      {/* Agregar comprobantes: XML, PDF o foto, con su archivo */}
+      <div style={{marginBottom:16}}>
+        <CompUploader solicitudId={id} propia={id} catalogoGastos={catalogoGastos}
+          onAdd={nuevos => setItems(prev => [...prev, ...(nuevos as ItemConObs[])])}/>
       </div>
 
       {/* Items table */}
@@ -171,6 +168,7 @@ export default function CorregirComprobacionPage() {
               <th>Emisor</th><th>Concepto</th>
               <th style={{minWidth:200}}>Cuenta</th>
               <th style={{minWidth:200}}>Comentarios</th>
+              <th>Archivo</th>
               <th className="num">Total</th><th style={{width:32}}></th>
             </tr>
           </thead>
@@ -198,6 +196,13 @@ export default function CorregirComprobacionPage() {
                     </div>
                   )}
                 </td>
+                <td className="cell-field" data-label="Archivo" style={{whiteSpace:"nowrap"}}>
+                  <label className="btn sm ghost" style={{cursor:"pointer",color:it.archivoUrl?undefined:"var(--danger)"}}>
+                    <Paperclip size={13} strokeWidth={2}/> {adjuntando===i ? "Subiendo…" : it.archivoUrl ? "Reemplazar" : "Sin archivo · adjuntar"}
+                    <input type="file" accept=".xml,.pdf,image/*" hidden disabled={adjuntando!==null}
+                      onChange={e=>{ adjuntar(i, e.target.files?.[0]||null); e.target.value="" }}/>
+                  </label>
+                </td>
                 <td className="num cell-amount" data-label="Total">{fmtMXN(it.total)}</td>
                 <td className="cell-actions">
                   <button onClick={()=>setItems(p=>p.filter((_,j)=>j!==i))}
@@ -208,7 +213,7 @@ export default function CorregirComprobacionPage() {
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={4} style={{textAlign:"right",fontWeight:600,padding:"10px 12px"}}>Total</td>
+              <td colSpan={5} style={{textAlign:"right",fontWeight:600,padding:"10px 12px"}}>Total</td>
               <td className="num" style={{fontWeight:700,fontSize:16}}>{fmtMXN(total)}</td>
               <td/>
             </tr>
