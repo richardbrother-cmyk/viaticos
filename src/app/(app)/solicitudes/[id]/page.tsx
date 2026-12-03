@@ -100,6 +100,8 @@ export default function DetallePage() {
     acciones.push({ href: `/solicitudes/comprobacion?anticipo=${s.id}`, label: s.status === "parcial" ? "Comprobar saldo" : "Comprobar", icon: Paperclip, primary: true })
   if (["liberado", "parcial"].includes(s.status) && s.tipo === "anticipo" && esMia)
     acciones.push({ href: `/solicitudes/cierre?anticipo=${s.id}`, label: "Devolver saldo", icon: Landmark })
+  if (s.status === "borrador" && esMia && s.anticipo_ref)
+    acciones.push({ href: `/solicitudes/comprobacion?anticipo=${s.anticipo_ref}`, label: "Continuar borrador", icon: Pencil, primary: true })
   if (s.status === "devuelto" && esMia)
     acciones.push({ href: `/solicitudes/${s.id}/corregir`, label: "Corregir y reenviar", icon: Pencil, primary: true })
 

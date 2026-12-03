@@ -2,7 +2,7 @@
 
 export type Rol = "usuario" | "gerente" | "tesoreria" | "contador" | "admin"
 
-export type SolicitudStatus = "solicitado" | "autorizado" | "validado" | "liberado" | "comprobado" | "rechazado" | "parcial" | "devuelto" | "devuelto"
+export type SolicitudStatus = "solicitado" | "autorizado" | "validado" | "liberado" | "comprobado" | "rechazado" | "parcial" | "devuelto" | "borrador"
 
 export type SolicitudTipo = "anticipo" | "reembolso" | "comprobacion"
 

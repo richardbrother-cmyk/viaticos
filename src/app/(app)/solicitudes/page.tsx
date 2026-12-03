@@ -150,6 +150,12 @@ export default function MisSolicitudesPage() {
                         </button>
                       </>
                     )}
+                    {s.status === "borrador" && s.anticipoRef && (
+                      <button className="btn sm primary" style={{ marginLeft: 4 }}
+                        onClick={() => router.push(`/solicitudes/comprobacion?anticipo=${s.anticipoRef}`)}>
+                        Continuar
+                      </button>
+                    )}
                     {s.tipo === "reembolso" && s.status === "solicitado" && (
                       <button className="btn sm ghost" style={{ marginLeft: 4 }}
                         onClick={() => router.push(`/solicitudes/reembolso?edit=${s.id}`)}>

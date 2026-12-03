@@ -9,6 +9,7 @@ const LABELS: Record<string, string> = {
   rechazado:   "Rechazado",
   parcial:     "Parcial",
   devuelto:    "A corregir",
+  borrador:    "Borrador",
 }
 
 export function StatusBadge({ status }: { status: SolicitudStatus }) {

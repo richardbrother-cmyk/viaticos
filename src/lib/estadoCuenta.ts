@@ -46,7 +46,7 @@ export function estadoDeCuenta(solicitudes: SolicitudEC[], fechaPago: Record<str
     })
   }
   for (const c of solicitudes) {
-    if (c.tipo !== "comprobacion" || !c.anticipo_ref || !ids.has(c.anticipo_ref) || c.status === "rechazado") continue
+    if (c.tipo !== "comprobacion" || !c.anticipo_ref || !ids.has(c.anticipo_ref) || c.status === "rechazado" || c.status === "borrador") continue
     const cierre = !!(c.notas && c.notas.includes("CIERRE_DEPOSITO"))
     movs.push({
       fecha: c.fecha, folio: c.id, anticipo: c.anticipo_ref, tipo: cierre ? "Reintegro" : "Comprobación",
@@ -73,7 +73,7 @@ export function estadoDeCuenta(solicitudes: SolicitudEC[], fechaPago: Record<str
 
 /** Saldo y estado que le corresponden a un anticipo según sus comprobaciones no rechazadas. */
 export function saldoDeAnticipo(monto: number, comprobaciones: { monto: number; status: string }[]): { saldo: number; status: "liberado" | "parcial" | "comprobado" } {
-  const aplicado = r2(comprobaciones.filter(c => c.status !== "rechazado").reduce((a, c) => a + c.monto, 0))
+  const aplicado = r2(comprobaciones.filter(c => c.status !== "rechazado" && c.status !== "borrador").reduce((a, c) => a + c.monto, 0))
   const saldo = Math.max(0, r2(monto - aplicado))
   return { saldo, status: saldo <= 0 ? "comprobado" : aplicado > 0 ? "parcial" : "liberado" }
 }

@@ -1,10 +1,10 @@
 "use client"
-import { AlertTriangle, AlarmClock, Send, Paperclip, X, ChevronRight } from "lucide-react"
+import { AlertTriangle, AlarmClock, Send, Paperclip, X, ChevronRight, Save, Trash2 } from "lucide-react"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Toast } from "@/components/ui/Toast"
 
 import { avisarPendiente, quienAutoriza } from "@/lib/notify"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { notificarGerente, insertNotif, usuariosPorRol } from "@/lib/notificaciones"
@@ -71,6 +71,111 @@ function NuevaComprobacionInner() {
     setItems(prev => [...prev, ...newItems])
   }
 
+  // ── Borrador ───────────────────────────────────────────────────────────────
+  // El avance se guarda solo como una comprobación en estado "borrador": no descuenta saldo
+  // ni le llega a nadie hasta que se envía. Hay un borrador por anticipo.
+  const [borradorId, setBorradorId] = useState<string | null>(null)
+  const [guardado, setGuardado] = useState<"" | "guardando" | "ok" | "error">("")
+  const [cargando, setCargando] = useState(false)
+  const idRef = useRef<string | null>(null)        // folio del borrador en el servidor
+  const fotoRef = useRef("[]")                      // lo último que quedó guardado
+  const filaRef = useRef<Promise<unknown>>(Promise.resolve())
+  const relojRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const foto = (lista: CfdItem[]) => JSON.stringify(lista.map(i => [i.uuid, i.cuenta, i.total, i.archivoUrl, (i as any).observaciones || ""]))
+
+  // Al elegir el anticipo se recupera su borrador, si lo hay
+  useEffect(() => {
+    if (relojRef.current) clearTimeout(relojRef.current)
+    idRef.current = null; fotoRef.current = "[]"
+    setBorradorId(null); setGuardado(""); setItems([])
+    if (!anticipoSel) return
+    let vigente = true
+    setCargando(true)
+    createClient().from("solicitudes").select("id, comprobantes_cfdi(*)")
+      .eq("tipo", "comprobacion").eq("status", "borrador").eq("anticipo_ref", anticipoSel.id).eq("usuario_id", anticipoSel.usuario)
+      .limit(1)
+      .then(({ data }) => {
+        if (!vigente) return
+        setCargando(false)
+        const b = data?.[0]
+        if (!b) return
+        const lista = (b.comprobantes_cfdi || []).map((c: any) => ({
+          uuid: c.uuid, emisor: c.emisor, concepto: c.concepto,
+          subtotal: parseFloat(c.subtotal) || 0, iva: parseFloat(c.iva) || 0, total: parseFloat(c.total) || 0,
+          cuenta: c.cuenta, confianza: c.confianza, archivoUrl: c.archivo_url,
+          rfcEmisor: c.rfc_emisor, rfcReceptor: c.rfc_receptor, fechaEmision: c.fecha_emision || undefined,
+          duplicado: false, observaciones: c.observaciones || "",
+        } as unknown as CfdItem))
+        idRef.current = b.id; fotoRef.current = foto(lista)
+        setBorradorId(b.id); setItems(lista); setGuardado("ok")
+      })
+    return () => { vigente = false }
+  }, [anticipoSel])
+
+  /** Guarda la lista como borrador (o lo elimina si quedó vacía). Los guardados van en fila. */
+  const guardarBorrador = (lista: CfdItem[], anticipo: Solicitud): Promise<boolean> => {
+    const tarea = filaRef.current.then(async () => {
+      const f = foto(lista)
+      if (f === fotoRef.current) return true
+      const sb = createClient()
+      const monto = lista.reduce((a, i) => a + (i.total || 0), 0)
+      if (!lista.length) {
+        if (idRef.current) { await sb.from("solicitudes").delete().eq("id", idRef.current); idRef.current = null; setBorradorId(null) }
+        fotoRef.current = f
+        return true
+      }
+      if (!idRef.current) {
+        const id = "CMP-" + new Date().getFullYear() + "-" + String(Date.now()).slice(-4)
+        const { error } = await sb.from("solicitudes").insert({
+          id, tipo: "comprobacion", concepto: `Comprobación de ${anticipo.id}`, usuario_id: anticipo.usuario,
+          monto, status: "borrador", anticipo_ref: anticipo.id, saldo_pendiente: 0,
+          comprobantes: lista.length, fecha: new Date().toISOString(),
+        })
+        if (error) return false
+        idRef.current = id; setBorradorId(id)
+      } else {
+        const { error } = await sb.from("solicitudes").update({ monto, comprobantes: lista.length }).eq("id", idRef.current)
+        if (error) return false
+        await sb.from("comprobantes_cfdi").delete().eq("solicitud_id", idRef.current)
+      }
+      const { error } = await sb.from("comprobantes_cfdi").insert(lista.map((it, n) => ({
+        solicitud_id: idRef.current, uuid: it.uuid || `SIN-UUID-${Date.now()}-${n}`,
+        emisor: it.emisor, concepto: it.concepto,
+        subtotal: it.subtotal, iva: it.iva, total: it.total,
+        cuenta: it.cuenta, confianza: it.confianza, archivo_url: it.archivoUrl,
+        rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
+        fecha_emision: (it as any).fechaEmision || null, observaciones: (it as any).observaciones || null,
+      })))
+      if (error) return false
+      fotoRef.current = f
+      return true
+    }).catch(() => false)
+    filaRef.current = tarea
+    return tarea
+  }
+
+  // Guardado automático: un momento después del último cambio
+  useEffect(() => {
+    if (!anticipoSel || cargando || enviando) return
+    const validos = items.filter(i => !i.duplicado)
+    if (foto(validos) === fotoRef.current) return
+    if (relojRef.current) clearTimeout(relojRef.current)
+    relojRef.current = setTimeout(async () => {
+      setGuardado("guardando")
+      setGuardado(await guardarBorrador(validos, anticipoSel) ? "ok" : "error")
+    }, 1500)
+    return () => { if (relojRef.current) clearTimeout(relojRef.current) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, anticipoSel, cargando, enviando])
+
+  const descartar = async () => {
+    if (!anticipoSel || !window.confirm("¿Descartar el borrador? Se quitan los comprobantes que llevas guardados.")) return
+    if (relojRef.current) clearTimeout(relojRef.current)
+    await guardarBorrador([], anticipoSel)
+    setItems([]); setGuardado("")
+    showToast("Borrador descartado")
+  }
+
   const handleEnviar = async () => {
     if (!anticipoSel)              { showToast("⚠ Selecciona el anticipo a comprobar", false); return }
     if (itemsValidos.length === 0) { showToast("⚠ Agrega al menos un comprobante XML válido", false); return }
@@ -86,25 +191,20 @@ function NuevaComprobacionInner() {
     const e = calcularExcedente(total, anticipoSel.saldoPendiente || 0, anticipoSel.monto, pct)
     const nuevoSaldo = Math.max(0, anticipoSel.saldoPendiente - e.aplicado)
     const nuevoStatus = nuevoSaldo <= 0 ? "comprobado" : "parcial"
-    const id = "CMP-" + new Date().getFullYear() + "-" + String(Date.now()).slice(-4)
 
-    const { error } = await sb.from("solicitudes").insert({
-      id, tipo: "comprobacion", concepto: `Comprobación de ${anticipoSel.id}`,
-      usuario_id: user.id, monto: e.aplicado, status: "solicitado",
-      anticipo_ref: anticipoSel.id, saldo_pendiente: 0,
+    // Primero queda guardado tal cual está en pantalla; enviar es pasar ese borrador a "solicitado"
+    if (relojRef.current) clearTimeout(relojRef.current)
+    if (!await guardarBorrador(itemsValidos, anticipoSel) || !idRef.current) {
+      showToast("⚠ No se pudo guardar la comprobación. Intenta de nuevo", false); setEnviando(false); return
+    }
+    const id = idRef.current
+    const { data: enviada, error } = await sb.from("solicitudes").update({
+      status: "solicitado", monto: e.aplicado,
       excedente_a_favor: e.aFavor, excedente_no_reconocido: e.noReconocido,
       comprobantes: itemsValidos.length, fecha: new Date().toISOString(),
-    })
-    if (error) { showToast("⚠ Error: " + error.message, false); setEnviando(false); return }
-
-    // Save CFDIs
-    await sb.from("comprobantes_cfdi").insert(itemsValidos.map(it => ({
-      solicitud_id: id, uuid: it.uuid || `SIN-UUID-${Date.now()}`,
-      emisor: it.emisor, concepto: it.concepto,
-      subtotal: it.subtotal, iva: it.iva, total: it.total,
-      cuenta: it.cuenta, confianza: it.confianza, archivo_url: it.archivoUrl,
-      rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
-    })))
+    }).eq("id", id).select("id")
+    if (error || !enviada?.length) { showToast("⚠ Error: " + (error?.message || "no se pudo enviar"), false); setEnviando(false); return }
+    idRef.current = null
 
     // Update anticipo saldo
     await sb.from("solicitudes")
@@ -135,7 +235,7 @@ function NuevaComprobacionInner() {
       <div className="page-head" style={{ marginBottom: 4 }}>
         <div>
           <h1 className="page-title">Nueva comprobación</h1>
-          <div className="page-sub">Elige el anticipo y sube los CFDIs que lo comprueban.</div>
+          <div className="page-sub">Elige el anticipo y sube los CFDIs que lo comprueban. Tu avance se guarda solo como borrador: puedes seguir otro día y enviarlo cuando esté completo.</div>
         </div>
       </div>
 
@@ -183,8 +283,19 @@ function NuevaComprobacionInner() {
         )}
       </div>
 
+      {borradorId && guardado !== "" && (
+        <div className="notice" role="status" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <Save size={15} strokeWidth={2}/>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <b>Borrador {borradorId}</b> · {guardado === "guardando" ? "guardando…" : guardado === "error" ? "no se pudo guardar el último cambio; se reintenta al siguiente" : "avance guardado"}.
+            {" "}Nadie lo ve ni descuenta saldo hasta que lo envíes.
+          </div>
+          <button className="btn sm ghost" onClick={descartar}><Trash2 size={13} strokeWidth={2}/> Descartar borrador</button>
+        </div>
+      )}
+
       {/* Uploader */}
-      <CompUploader solicitudId={anticipoSel?.id} catalogoGastos={catalogoGastos} onAdd={handleAdd} />
+      <CompUploader solicitudId={anticipoSel?.id} propia={borradorId || undefined} catalogoGastos={catalogoGastos} onAdd={handleAdd} />
 
       {/* Items list */}
       {items.length > 0 && (
@@ -297,11 +408,11 @@ function NuevaComprobacionInner() {
       <Toast message={toast?.msg} style={{ marginBottom: 0 }}/>
 
       <div className="form-actions">
-        <button className="btn ghost" onClick={() => router.push("/solicitudes")}>Cancelar</button>
+        <button className="btn ghost" onClick={() => router.push("/solicitudes")}>{borradorId ? "Seguir después" : "Cancelar"}</button>
         <button className="btn primary" onClick={handleEnviar}
           disabled={enviando || !anticipoSel || total <= 0}
           style={{ opacity: enviando || !anticipoSel || total <= 0 ? 0.5 : 1 }}>
-          {enviando ? "Enviando…" : <><Send size={15} strokeWidth={2}/> Enviar comprobación</>}
+          {enviando ? "Enviando…" : <><Send size={15} strokeWidth={2}/> Enviar a autorización</>}
         </button>
       </div>
     </div>

@@ -101,7 +101,10 @@ export class Ctx {
   }
   puedoVerSolicitud(solicitudId: any): boolean {
     const s = this.porId("solicitudes").get(String(solicitudId))
-    return !!s && (s.usuario_id === this.uid || this.veTodas || this.esMiEquipo(s.usuario_id))
+    if (!s) return false
+    // Un borrador todavía no se ha enviado: solo lo ve su dueño
+    if (s.status === "borrador") return s.usuario_id === this.uid
+    return s.usuario_id === this.uid || this.veTodas || this.esMiEquipo(s.usuario_id)
   }
 }
 
@@ -143,7 +146,7 @@ function reembolsoDeExcedenteValido(c: Ctx, r: Row): boolean {
 const Reglas = {
   ver(c: Ctx, t: string, r: Row): boolean {
     if (CATALOGOS.includes(t) || t === "usuarios") return true
-    if (t === "solicitudes") return r.usuario_id === c.uid || c.veTodas || c.esMiEquipo(r.usuario_id)
+    if (t === "solicitudes") return r.usuario_id === c.uid || (r.status !== "borrador" && (c.veTodas || c.esMiEquipo(r.usuario_id)))
     if (t === "solicitud_items" || t === "comprobantes_cfdi") return c.puedoVerSolicitud(r.solicitud_id)
     if (t === "notificaciones") return r.usuario_id === c.uid
     if (t === "bitacora") return r.solicitud_id ? c.puedoVerSolicitud(r.solicitud_id) : c.esStaff
@@ -156,7 +159,9 @@ const Reglas = {
       // Los sellos de los recordatorios solo los pone el servidor
       if (r.alerta_1_at || r.alerta_2_at) return false
       if (r.origen === "excedente") return reembolsoDeExcedenteValido(c, r)
-      if (r.usuario_id !== c.uid || r.status !== "solicitado") return false
+      // Una comprobación puede nacer como borrador: se guarda el avance y se envía después
+      const borrador = r.status === "borrador" && r.tipo === "comprobacion"
+      if (r.usuario_id !== c.uid || (r.status !== "solicitado" && !borrador)) return false
       // El reembolso por excedente de una comprobación no puede pasar de la tolerancia sobre el anticipo
       excedenteDentroDelTope(c, r)
       return true
@@ -204,6 +209,9 @@ const Reglas = {
       const privilegiado = ["admin", "demo", "tesoreria"].includes(c.rol) || c.esMiEquipo(antes.usuario_id)
       if (!privilegiado && antes.usuario_id !== c.uid) return "omitir"
       if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false
+      // Borrador: solo lo toca su dueño, solo sale hacia "solicitado" y nada vuelve a ser borrador
+      if (antes.status === "borrador" && (antes.usuario_id !== c.uid || !["borrador", "solicitado"].includes(despues.status) || despues.tipo !== antes.tipo)) return false
+      if (antes.status !== "borrador" && despues.status === "borrador") return false
       // Los sellos de los recordatorios solo los pone el servidor
       if ((despues.alerta_1_at ?? null) !== (antes.alerta_1_at ?? null) || (despues.alerta_2_at ?? null) !== (antes.alerta_2_at ?? null)) return false
       // El vínculo de un reembolso por excedente no se toca, y el importe a favor no puede subir
@@ -229,7 +237,7 @@ const Reglas = {
       const area = ["admin", "demo", "contador"].includes(c.rol), mia = c.esMia(antes.solicitud_id)
       if (!area && !mia) return "omitir"
       // Mientras la solicitud no esté validada todavía se puede corregir
-      const abierta = ["solicitado", "autorizado", "devuelto"].includes(c.porId("solicitudes").get(String(antes.solicitud_id))?.status)
+      const abierta = ["borrador", "solicitado", "autorizado", "devuelto"].includes(c.porId("solicitudes").get(String(antes.solicitud_id))?.status)
       if (!area && !abierta) return false // el solicitante ya no toca lo que está validado o pagado
       if (despues.cuenta !== antes.cuenta) {
         // La cuenta contable la corrige administración (o el propio solicitante) antes de validar
@@ -245,7 +253,8 @@ const Reglas = {
   },
   borrar(c: Ctx, t: string, r: Row): boolean {
     if (CATALOGOS.includes(t)) return c.rol === "admin" // demo no borra
-    if (t === "solicitudes") return c.rol === "admin"
+    // El dueño puede descartar su borrador; lo demás solo lo borra administración
+    if (t === "solicitudes") return r.status === "borrador" ? r.usuario_id === c.uid : c.rol === "admin"
     if (t === "solicitud_items") return c.esMia(r.solicitud_id) || c.esAdmin
     if (t === "comprobantes_cfdi") return c.esMia(r.solicitud_id) || c.rol === "admin"
     if (t === "notificaciones") return r.usuario_id === c.uid

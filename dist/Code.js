@@ -390,7 +390,9 @@ var App = (() => {
     }
     puedoVerSolicitud(solicitudId) {
       const s = this.porId("solicitudes").get(String(solicitudId));
-      return !!s && (s.usuario_id === this.uid || this.veTodas || this.esMiEquipo(s.usuario_id));
+      if (!s) return false;
+      if (s.status === "borrador") return s.usuario_id === this.uid;
+      return s.usuario_id === this.uid || this.veTodas || this.esMiEquipo(s.usuario_id);
     }
   };
   var CATALOGOS = ["centros", "divisiones", "limites_gasto", "cuentas_contables", "ajustes"];
@@ -419,7 +421,7 @@ var App = (() => {
   var Reglas = {
     ver(c, t, r) {
       if (CATALOGOS.includes(t) || t === "usuarios") return true;
-      if (t === "solicitudes") return r.usuario_id === c.uid || c.veTodas || c.esMiEquipo(r.usuario_id);
+      if (t === "solicitudes") return r.usuario_id === c.uid || r.status !== "borrador" && (c.veTodas || c.esMiEquipo(r.usuario_id));
       if (t === "solicitud_items" || t === "comprobantes_cfdi") return c.puedoVerSolicitud(r.solicitud_id);
       if (t === "notificaciones") return r.usuario_id === c.uid;
       if (t === "bitacora") return r.solicitud_id ? c.puedoVerSolicitud(r.solicitud_id) : c.esStaff;
@@ -431,7 +433,8 @@ var App = (() => {
       if (t === "solicitudes") {
         if (r.alerta_1_at || r.alerta_2_at) return false;
         if (r.origen === "excedente") return reembolsoDeExcedenteValido(c, r);
-        if (r.usuario_id !== c.uid || r.status !== "solicitado") return false;
+        const borrador = r.status === "borrador" && r.tipo === "comprobacion";
+        if (r.usuario_id !== c.uid || r.status !== "solicitado" && !borrador) return false;
         excedenteDentroDelTope(c, r);
         return true;
       }
@@ -473,6 +476,8 @@ var App = (() => {
         const privilegiado = ["admin", "demo", "tesoreria"].includes(c.rol) || c.esMiEquipo(antes.usuario_id);
         if (!privilegiado && antes.usuario_id !== c.uid) return "omitir";
         if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false;
+        if (antes.status === "borrador" && (antes.usuario_id !== c.uid || !["borrador", "solicitado"].includes(despues.status) || despues.tipo !== antes.tipo)) return false;
+        if (antes.status !== "borrador" && despues.status === "borrador") return false;
         if ((despues.alerta_1_at ?? null) !== (antes.alerta_1_at ?? null) || (despues.alerta_2_at ?? null) !== (antes.alerta_2_at ?? null)) return false;
         if ((despues.origen ?? null) !== (antes.origen ?? null) || (despues.excedente_de ?? null) !== (antes.excedente_de ?? null)) return false;
         if ((parseFloat(String(despues.excedente_a_favor ?? 0)) || 0) > (parseFloat(String(antes.excedente_a_favor ?? 0)) || 0) + 0.01) excedenteDentroDelTope(c, despues);
@@ -487,7 +492,7 @@ var App = (() => {
       if (t === "comprobantes_cfdi") {
         const area = ["admin", "demo", "contador"].includes(c.rol), mia = c.esMia(antes.solicitud_id);
         if (!area && !mia) return "omitir";
-        const abierta = ["solicitado", "autorizado", "devuelto"].includes(c.porId("solicitudes").get(String(antes.solicitud_id))?.status);
+        const abierta = ["borrador", "solicitado", "autorizado", "devuelto"].includes(c.porId("solicitudes").get(String(antes.solicitud_id))?.status);
         if (!area && !abierta) return false;
         if (despues.cuenta !== antes.cuenta) {
           if (!abierta) throw new ErrorApp("La solicitud ya fue validada: la cuenta contable ya no se puede cambiar", "42501");
@@ -502,7 +507,7 @@ var App = (() => {
     },
     borrar(c, t, r) {
       if (CATALOGOS.includes(t)) return c.rol === "admin";
-      if (t === "solicitudes") return c.rol === "admin";
+      if (t === "solicitudes") return r.status === "borrador" ? r.usuario_id === c.uid : c.rol === "admin";
       if (t === "solicitud_items") return c.esMia(r.solicitud_id) || c.esAdmin;
       if (t === "comprobantes_cfdi") return c.esMia(r.solicitud_id) || c.rol === "admin";
       if (t === "notificaciones") return r.usuario_id === c.uid;

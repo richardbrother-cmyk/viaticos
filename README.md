@@ -188,3 +188,7 @@ Una vez al día el sistema revisa los anticipos ya pagados que siguen con saldo 
 - Los días de cada aviso y la tolerancia por comprobar de más se cambian en **Ajustes del sistema**. Con 0 un aviso queda apagado.
 - En esa misma pantalla, administración ve cuántos avisos hay por enviar y puede mandarlos en el momento con **Enviar ahora**.
 - Para que salgan solos hay que programarlos una vez: en el editor de Apps Script, ejecutar la función `activarRecordatorios` (pide autorizar el permiso para crear disparadores). Corren todos los días entre 8 y 9 de la mañana. En una instalación nueva lo hace `setup`.
+
+## Borrador de comprobación
+
+Al subir comprobantes en **Nueva comprobación** el avance se guarda solo como borrador (uno por anticipo). La persona puede cerrar la pantalla, volver otro día desde **Mis solicitudes → Continuar**, agregar más facturas y enviarlo a autorización cuando esté completo. Mientras es borrador nadie más lo ve, no descuenta saldo del anticipo, no avisa a quien autoriza y no cuenta como comprobación en proceso (el anticipo sigue bloqueando uno nuevo y los recordatorios siguen llegando). Se puede descartar en cualquier momento.

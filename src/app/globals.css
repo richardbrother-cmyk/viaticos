@@ -195,6 +195,7 @@ textarea.input { min-height: 84px; resize: vertical; }
 .badge.autorizado { background: var(--accent-soft); color: var(--accent); }
 .badge.liberado   { background: color-mix(in srgb, var(--st-blue) 14%, transparent);   color: var(--st-blue); }
 .badge.validado   { background: color-mix(in srgb, var(--st-violet) 14%, transparent); color: var(--st-violet); }
+.badge.borrador   { background: color-mix(in srgb, var(--text-3) 16%, transparent); color: var(--text-2); }
 .badge.devuelto   { background: color-mix(in srgb, var(--st-orange) 14%, transparent); color: var(--st-orange); }
 .badge.comprobado { background: var(--success-soft); color: var(--success); }
 .badge.rechazado  { background: var(--danger-soft); color: var(--danger); }

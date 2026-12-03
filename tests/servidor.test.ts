@@ -585,3 +585,41 @@ describe("recordatorios de anticipos sin comprobar", () => {
     expect(q({ table: "solicitudes", op: "update", values: { alerta_1_at: null }, filters: [eq("id", "ANT-2026-1005")] }).error).toBeTruthy()
   })
 })
+
+describe("borrador de comprobación", () => {
+  const borrador = { id: "CMP-B1", tipo: "comprobacion", concepto: "Comprobación de ANT-2026-1005", usuario_id: "usuario", monto: 500, status: "borrador", anticipo_ref: "ANT-2026-1005" }
+  const ver = (id: string) => q({ table: "solicitudes", op: "select", filters: [eq("id", id)] }).data
+  const mover = (id: string, status: string) => q({ table: "solicitudes", op: "update", values: { status }, filters: [eq("id", id)], returning: true })
+
+  it("solo lo ve su dueño, no descuenta saldo y no cuenta como comprobación en proceso", () => {
+    expect(q({ table: "solicitudes", op: "insert", values: borrador }).error).toBeNull()
+    expect(q({ table: "comprobantes_cfdi", op: "insert", values: { solicitud_id: "CMP-B1", uuid: "U-1", emisor: "X", total: 500, cuenta: "6121000001" } }).error).toBeNull()
+    expect(ver("CMP-B1")).toHaveLength(1)
+    for (const otro of ["gerente", "admin", "tesoreria", "contador"]) {
+      como(otro)
+      expect(ver("CMP-B1")).toEqual([])
+      expect(q({ table: "comprobantes_cfdi", op: "select", filters: [eq("solicitud_id", "CMP-B1")] }).data).toEqual([])
+      expect(mover("CMP-B1", "autorizado").data ?? []).toEqual([])
+    }
+    como("usuario")
+    // Sigue bloqueado para pedir otro anticipo, y el recordatorio le sigue llegando
+    expect(q({ table: "solicitudes", op: "insert", values: { id: "ANT-B", tipo: "anticipo", concepto: "x", usuario_id: "usuario", monto: 100, status: "solicitado" } }).error.message).toMatch(/sigue sin comprobar/)
+    expect(recordatoriosAnticipos(plataformaDemo({ store, email: () => quien, correos, archivos })).anticipos).toBe(2)
+  })
+  it("el dueño lo envía o lo descarta; no se puede saltar la autorización ni volver algo a borrador", () => {
+    q({ table: "solicitudes", op: "insert", values: borrador })
+    expect(mover("CMP-B1", "autorizado").error).toBeTruthy()
+    expect(mover("CMP-B1", "comprobado").error).toBeTruthy()
+    expect(mover("CMP-B1", "solicitado").data[0].status).toBe("solicitado")
+    expect(mover("CMP-B1", "borrador").error).toBeTruthy()
+    como("gerente"); expect(ver("CMP-B1")).toHaveLength(1) // ya enviada, su gerente la ve
+    como("usuario")
+    q({ table: "solicitudes", op: "insert", values: { ...borrador, id: "CMP-B2" } })
+    q({ table: "comprobantes_cfdi", op: "insert", values: { solicitud_id: "CMP-B2", uuid: "U-2", emisor: "X", total: 1, cuenta: "6121000001" } })
+    expect(q({ table: "solicitudes", op: "delete", filters: [eq("id", "CMP-B2")], returning: true }).data).toHaveLength(1)
+    expect(store.rows("comprobantes_cfdi").some(c => c.solicitud_id === "CMP-B2")).toBe(false)
+    // Lo ya enviado no lo borra el solicitante, y un anticipo no nace como borrador
+    expect(q({ table: "solicitudes", op: "delete", filters: [eq("id", "CMP-B1")], returning: true }).data).toEqual([])
+    expect(q({ table: "solicitudes", op: "insert", values: { ...borrador, id: "ANT-B3", tipo: "anticipo" } }).error).toBeTruthy()
+  })
+})
