@@ -4,6 +4,7 @@ import { AlertTriangle, AlarmClock, Send, X, UploadCloud } from "lucide-react"
 import { Toast } from "@/components/ui/Toast"
 import { useState, useRef, useCallback } from "react"
 import { useRouter } from "next/navigation"
+import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
 import { createClient } from "@/lib/supabase/client"
 import { notificarGerente, insertNotif, usuariosPorRol } from "@/lib/notificaciones"
 import { fmtMXN } from "@/lib/format"
@@ -274,7 +275,7 @@ export default function NuevoReembolsoPage() {
                         </div>
                       )}
                     </td>
-                    <td className="num cell-amount" data-label="Total">{fmtMXN(it.total)}</td>
+                    <td className="num cell-amount" data-label="Total"><MontoComprobante item={it} onChange={v => setItems(prev => prev.map((x, j) => j === i ? conMonto(x, v) : x))}/></td>
                     <td className="cell-actions">
                       <button className="line-remove" aria-label="Quitar comprobante"
                         onClick={() => setItems(prev => prev.filter((_,j)=>j!==i))}><X size={14} strokeWidth={2}/></button>

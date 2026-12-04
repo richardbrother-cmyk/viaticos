@@ -6,6 +6,7 @@ import { Toast } from "@/components/ui/Toast"
 import { avisarPendiente, quienAutoriza } from "@/lib/notify"
 import { useState, useEffect, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
+import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
 import { createClient } from "@/lib/supabase/client"
 import { notificarGerente, insertNotif, usuariosPorRol } from "@/lib/notificaciones"
 import { fmtMXN, fmtFecha } from "@/lib/format"
@@ -365,7 +366,7 @@ function NuevaComprobacionInner() {
                       )}
                     </div>
                   </td>
-                  <td className="num cell-amount" data-label="Total">{fmtMXN(it.total)}</td>
+                  <td className="num cell-amount" data-label="Total"><MontoComprobante item={it} onChange={v => setItems(prev => prev.map((x, j) => j === i ? conMonto(x, v) : x))}/></td>
                   <td className="cell-actions">
                     <button className="line-remove" aria-label="Quitar comprobante"
                       onClick={() => setItems(prev => prev.filter((_, j) => j !== i))}><X size={14} strokeWidth={2}/></button>

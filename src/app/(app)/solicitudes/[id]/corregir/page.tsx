@@ -8,6 +8,7 @@ import { BUCKET_COMPROBANTES } from "@/lib/archivos"
 import { Toast } from "@/components/ui/Toast"
 import { useState, useEffect } from "react"
 import { useRouter, useParams } from "next/navigation"
+import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
 import { useCatalogos } from "@/hooks/useCatalogos"
@@ -203,7 +204,7 @@ export default function CorregirComprobacionPage() {
                       onChange={e=>{ adjuntar(i, e.target.files?.[0]||null); e.target.value="" }}/>
                   </label>
                 </td>
-                <td className="num cell-amount" data-label="Total">{fmtMXN(it.total)}</td>
+                <td className="num cell-amount" data-label="Total"><MontoComprobante item={it} onChange={v => setItems(prev => prev.map((x, j) => j === i ? conMonto(x, v) : x))}/></td>
                 <td className="cell-actions">
                   <button onClick={()=>setItems(p=>p.filter((_,j)=>j!==i))}
                     style={{background:"none",border:"none",color:"var(--text-3)",cursor:"pointer",fontSize:16}}>×</button>

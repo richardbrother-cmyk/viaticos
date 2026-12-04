@@ -180,18 +180,20 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
             uuid: `IMG-${Date.now()}-${n}`,
             emisor: file.name, concepto: "Imagen sin factura",
             subtotal: 0, iva: 0, total: 0,
-            cuenta: "__nd__", confianza: 0.3,
+            cuenta: await normalizaCuentaAsync("__nd__", catalogoGastos), confianza: 0.3,
             archivoUrl: await subida, duplicado: false,
           } as unknown as CfdItem
         }
       }
 
+      // PDF (escaneo o representación impresa): el monto se captura a mano en la lista
+      const [archivoPdf, cuentaPdf] = await Promise.all([subida, normalizaCuentaAsync("__nd__", catalogoGastos)])
       return {
         uuid: `PDF-${Date.now()}-${n}`,
         emisor: file.name, concepto: "PDF adjunto",
         subtotal: 0, iva: 0, total: 0,
-        cuenta: "__nd__", confianza: 0.3,
-        archivoUrl: await subida, duplicado: false,
+        cuenta: cuentaPdf, confianza: 0.3,
+        archivoUrl: archivoPdf, duplicado: false,
       } as unknown as CfdItem
     }
 
@@ -217,7 +219,7 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
     <div className="card form-section">
       <div className="form-section-head">
         <div className="card-title">Comprobantes</div>
-        <div className="form-section-desc">Sube el XML del CFDI; los tickets en PDF o foto se leen con OCR.</div>
+        <div className="form-section-desc">Sube el XML del CFDI. En tickets escaneados o en foto (sin XML) puedes capturar o corregir el monto en la lista.</div>
       </div>
       <div className="dropzone" role="button" tabIndex={0} aria-busy={uploading}
         style={{ cursor: uploading ? "default" : "pointer" }}
