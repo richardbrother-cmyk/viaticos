@@ -106,11 +106,16 @@ export default function DetallePage() {
     acciones.push({ href: `/solicitudes/${s.id}/corregir`, label: "Corregir y reenviar", icon: Pencil, primary: true })
 
 
-  const archivos = (s.cfdi || []).filter((c: any) => c.archivo_url)
-  const paraVisor: ArchivoVisor[] = archivos.map((c: any) => ({
-    ref: c.archivo_url, titulo: c.emisor || "Comprobante",
-    detalle: [fmtMXN(parseFloat(c.total) || 0), c.nombre_cuenta || c.cuenta, c.sat_estado].filter(Boolean).join(" · "),
-  }))
+  const archivos = (s.cfdi || []).filter((c: any) => c.archivo_url || c.archivo_pdf_url)
+  // En la vista previa va primero el PDF de la factura (lo que se lee) y luego su XML
+  const paraVisor: ArchivoVisor[] = archivos.flatMap((c: any) => {
+    const detalle = [fmtMXN(parseFloat(c.total) || 0), c.nombre_cuenta || c.cuenta, c.sat_estado].filter(Boolean).join(" · ")
+    const titulo = c.emisor || "Comprobante"
+    return [
+      ...(c.archivo_pdf_url ? [{ ref: c.archivo_pdf_url, titulo: `${titulo} · PDF`, detalle }] : []),
+      ...(c.archivo_url ? [{ ref: c.archivo_url, titulo: c.archivo_pdf_url ? `${titulo} · XML` : titulo, detalle }] : []),
+    ]
+  })
 
   const dates: Record<string, Date | null> = {}
   ;(bitacora || []).forEach((b: any) => { dates[b.accion] = new Date(b.ts) })

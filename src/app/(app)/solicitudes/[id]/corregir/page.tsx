@@ -9,6 +9,8 @@ import { Toast } from "@/components/ui/Toast"
 import { useState, useEffect } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
+import { PdfFactura } from "@/components/ui/PdfFactura"
+import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
 import { useCatalogos } from "@/hooks/useCatalogos"
@@ -44,7 +46,7 @@ export default function CorregirComprobacionPage() {
           uuid: c.uuid, emisor: c.emisor, concepto: c.concepto,
           subtotal: c.subtotal, iva: c.iva, total: c.total,
           cuenta: c.cuenta, confianza: c.confianza,
-          archivoUrl: c.archivo_url, rfcEmisor: c.rfc_emisor,
+          archivoUrl: c.archivo_url, archivoPdfUrl: c.archivo_pdf_url || null, rfcEmisor: c.rfc_emisor,
           rfcReceptor: c.rfc_receptor, duplicado: false,
           observaciones: c.observaciones || "",
         } as ItemConObs)))
@@ -65,6 +67,8 @@ export default function CorregirComprobacionPage() {
   const handleReenviar = async () => {
     const validos = items.filter(i => !i.duplicado)
     if (!validos.length) { showToast("⚠ Sin comprobantes válidos", false); return }
+    const faltaPdf = pendientesDePdf(validos)
+    if (faltaPdf) { showToast("⚠ " + faltaPdf, false); return }
     const sinArchivo = validos.filter(it => !it.archivoUrl)
     if (sinArchivo.length) { showToast(`⚠ ${sinArchivo.length === 1 ? "Un comprobante no tiene" : `${sinArchivo.length} comprobantes no tienen`} archivo: adjúntalo o quítalo de la lista`, false); return }
 
@@ -86,7 +90,7 @@ export default function CorregirComprobacionPage() {
       emisor: it.emisor, concepto: it.concepto,
       subtotal: it.subtotal, iva: it.iva, total: it.total,
       cuenta: it.cuenta, confianza: it.confianza,
-      archivo_url: it.archivoUrl, rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
+      archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null, rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
       observaciones: it.observaciones || null,
     })))
 
@@ -158,7 +162,7 @@ export default function CorregirComprobacionPage() {
       {/* Agregar comprobantes: XML, PDF o foto, con su archivo */}
       <div style={{marginBottom:16}}>
         <CompUploader solicitudId={id} propia={id} catalogoGastos={catalogoGastos}
-          onAdd={nuevos => setItems(prev => [...prev, ...(nuevos as ItemConObs[])])}/>
+          onAdd={nuevos => setItems(prev => acomodarPdfs([...prev, ...(nuevos as ItemConObs[])]))}/>
       </div>
 
       {/* Items table */}
@@ -176,7 +180,7 @@ export default function CorregirComprobacionPage() {
           <tbody>
             {items.map((it,i)=>(
               <tr key={i}>
-                <td className="cell-title" style={{fontSize:12}}>{it.emisor}</td>
+                <td className="cell-title" style={{fontSize:12}}>{it.emisor}<div><PdfFactura i={i} items={items} setItems={setItems} carpeta={id}/></div></td>
                 <td className="cell-sub" style={{fontSize:12}}>{it.concepto}</td>
                 <td className="cell-field" data-label="Cuenta">
                   <select className="select" value={it.cuenta}

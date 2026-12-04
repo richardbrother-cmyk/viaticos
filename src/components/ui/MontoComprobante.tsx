@@ -2,8 +2,7 @@
 import { fmtMXN } from "@/lib/format"
 import type { CfdItem } from "@/types"
 
-/** Un comprobante sin XML (escaneo, foto o PDF): su importe no viene de un CFDI. */
-export const sinCfdi = (uuid?: string | null) => !uuid || /^(OCR|IMG|PDF|SIN)-/.test(uuid)
+import { sinCfdi } from "@/lib/pdfDeFactura"
 
 /** Cambia el importe de un comprobante sin CFDI. No es deducible, así que no se desglosa IVA. */
 export function conMonto<T extends CfdItem>(it: T, texto: string): T {

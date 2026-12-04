@@ -5,6 +5,8 @@ import { Toast } from "@/components/ui/Toast"
 import { useState, useRef, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
+import { PdfFactura } from "@/components/ui/PdfFactura"
+import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
 import { createClient } from "@/lib/supabase/client"
 import { notificarGerente, insertNotif, usuariosPorRol } from "@/lib/notificaciones"
 import { fmtMXN } from "@/lib/format"
@@ -70,7 +72,7 @@ export default function NuevoReembolsoPage() {
 
       if (!isXml) {
         return {
-          uuid: "", emisor: file.name, concepto: file.name,
+          uuid: "", emisor: file.name, concepto: isPdf ? "PDF sin XML" : file.name, nombreArchivo: file.name,
           subtotal: 0, iva: 0, total: 0, cuenta: "6121200001",
           confianza: 0.5, archivoUrl: await subida, duplicado: false,
         } as ItemConObs
@@ -86,6 +88,7 @@ export default function NuevoReembolsoPage() {
       ])
       parsed.archivoUrl = archivoUrl
       parsed.cuenta = cuenta
+      parsed.nombreArchivo = file.name
 
       let vencida = false; let motivoVencida: string | undefined
       if (parsed.fechaEmision) {
@@ -110,7 +113,7 @@ export default function NuevoReembolsoPage() {
       if (it.uuid) vistos.add(it.uuid)
       return it
     })
-    setItems(prev => [...prev, ...nuevos])
+    setItems(prev => acomodarPdfs([...prev, ...nuevos]))
     setProcesando(false)
     if (fileRef.current) fileRef.current.value = ""
   }, [checkDuplicado])
@@ -120,6 +123,8 @@ export default function NuevoReembolsoPage() {
     if (items.length === 0)        { showToast("⚠ Agrega al menos un comprobante", false); return }
     if (itemsValidos.length === 0) { showToast("⚠ Todos son duplicados", false); return }
     if (total <= 0)                { showToast("⚠ Total cero — no se puede enviar", false); return }
+    const faltaPdf = pendientesDePdf(itemsValidos)
+    if (faltaPdf) { showToast("⚠ " + faltaPdf, false); return }
 
     // Validate comidas observaciones
     const sinObs = itemsValidos.filter(it => isComidas(it.cuenta, catalogoGastos) && !it.observaciones?.trim())
@@ -149,7 +154,7 @@ export default function NuevoReembolsoPage() {
         emisor: it.emisor, concepto: it.concepto,
         subtotal: it.subtotal, iva: it.iva, total: it.total,
         cuenta: it.cuenta, confianza: it.confianza,
-        archivo_url: it.archivoUrl,
+        archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null,
         rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
         observaciones: it.observaciones || null,
             nombre_cuenta: catalogoGastos.find(g => g.cuenta === it.cuenta)?.nombre || null,
@@ -234,7 +239,7 @@ export default function NuevoReembolsoPage() {
                 return (
                   <tr key={i} style={{ ...(it.duplicado ? { textDecoration:"line-through", opacity:0.5 } : {}) }}>
                     <td className="cell-title" style={{ fontSize:12 }}>
-                      {it.emisor}
+                      {it.emisor}<div><PdfFactura i={i} items={items} setItems={setItems} carpeta="reembolsos"/></div>
                       {it.duplicado && (
                         <span style={{
                           fontSize:10, fontWeight:600, marginLeft:6,

@@ -50,6 +50,8 @@ export interface CfdItem {
   confianza: number
   archivoUrl: string | null
   archivoPdfUrl?: string | null
+  /** Nombre original del archivo subido; sirve para reconocer el PDF de una factura. */
+  nombreArchivo?: string
   archivoXmlUrl?: string | null
   rfcEmisor?: string | null
   rfcReceptor?: string | null

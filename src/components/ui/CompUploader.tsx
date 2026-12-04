@@ -141,6 +141,7 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
         ])
         parsed.archivoUrl = archivoUrl
         parsed.cuenta = cuenta
+        parsed.nombreArchivo = file.name
 
         // Factura vencida si es más antigua que el máximo configurado
         let vencida = false
@@ -190,7 +191,7 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
       const [archivoPdf, cuentaPdf] = await Promise.all([subida, normalizaCuentaAsync("__nd__", catalogoGastos)])
       return {
         uuid: `PDF-${Date.now()}-${n}`,
-        emisor: file.name, concepto: "PDF adjunto",
+        emisor: file.name, concepto: "PDF sin XML", nombreArchivo: file.name,
         subtotal: 0, iva: 0, total: 0,
         cuenta: cuentaPdf, confianza: 0.3,
         archivoUrl: archivoPdf, duplicado: false,
@@ -219,7 +220,7 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
     <div className="card form-section">
       <div className="form-section-head">
         <div className="card-title">Comprobantes</div>
-        <div className="form-section-desc">Sube el XML del CFDI. En tickets escaneados o en foto (sin XML) puedes capturar o corregir el monto en la lista.</div>
+        <div className="form-section-desc">Sube el XML y el PDF de cada factura: el PDF se acomoda solo junto a su XML. Los tickets sin factura (escaneo o foto) quedan en su propio renglón para que captures el monto.</div>
       </div>
       <div className="dropzone" role="button" tabIndex={0} aria-busy={uploading}
         style={{ cursor: uploading ? "default" : "pointer" }}
@@ -232,7 +233,7 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
         <div className="dropzone-title">
           {avance ? avance : ocrProgress ? ocrProgress : uploading ? "Procesando…" : "Arrastra archivos aquí o toca para elegir"}
         </div>
-        <div className="dropzone-text">XML (CFDI), PDF o imagen del ticket</div>
+        <div className="dropzone-text">XML y PDF de cada factura · foto o escaneo de tickets sin factura</div>
         <input ref={fileRef} type="file" accept=".xml,.pdf,image/*" multiple hidden
           onChange={e => processFiles(e.target.files)} />
       </div>

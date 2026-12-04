@@ -7,6 +7,8 @@ import { avisarPendiente, quienAutoriza } from "@/lib/notify"
 import { useState, useEffect, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
+import { PdfFactura } from "@/components/ui/PdfFactura"
+import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
 import { createClient } from "@/lib/supabase/client"
 import { notificarGerente, insertNotif, usuariosPorRol } from "@/lib/notificaciones"
 import { fmtMXN, fmtFecha } from "@/lib/format"
@@ -69,7 +71,7 @@ function NuevaComprobacionInner() {
   }, [anticipoId])
 
   const handleAdd = (newItems: CfdItem[]) => {
-    setItems(prev => [...prev, ...newItems])
+    setItems(prev => acomodarPdfs([...prev, ...newItems]))
   }
 
   // ── Borrador ───────────────────────────────────────────────────────────────
@@ -82,7 +84,7 @@ function NuevaComprobacionInner() {
   const fotoRef = useRef("[]")                      // lo último que quedó guardado
   const filaRef = useRef<Promise<unknown>>(Promise.resolve())
   const relojRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const foto = (lista: CfdItem[]) => JSON.stringify(lista.map(i => [i.uuid, i.cuenta, i.total, i.archivoUrl, (i as any).observaciones || ""]))
+  const foto = (lista: CfdItem[]) => JSON.stringify(lista.map(i => [i.uuid, i.cuenta, i.total, i.archivoUrl, i.archivoPdfUrl || "", (i as any).observaciones || ""]))
 
   // Al elegir el anticipo se recupera su borrador, si lo hay
   useEffect(() => {
@@ -103,7 +105,7 @@ function NuevaComprobacionInner() {
         const lista = (b.comprobantes_cfdi || []).map((c: any) => ({
           uuid: c.uuid, emisor: c.emisor, concepto: c.concepto,
           subtotal: parseFloat(c.subtotal) || 0, iva: parseFloat(c.iva) || 0, total: parseFloat(c.total) || 0,
-          cuenta: c.cuenta, confianza: c.confianza, archivoUrl: c.archivo_url,
+          cuenta: c.cuenta, confianza: c.confianza, archivoUrl: c.archivo_url, archivoPdfUrl: c.archivo_pdf_url || null,
           rfcEmisor: c.rfc_emisor, rfcReceptor: c.rfc_receptor, fechaEmision: c.fecha_emision || undefined,
           duplicado: false, observaciones: c.observaciones || "",
         } as unknown as CfdItem))
@@ -143,7 +145,7 @@ function NuevaComprobacionInner() {
         solicitud_id: idRef.current, uuid: it.uuid || `SIN-UUID-${Date.now()}-${n}`,
         emisor: it.emisor, concepto: it.concepto,
         subtotal: it.subtotal, iva: it.iva, total: it.total,
-        cuenta: it.cuenta, confianza: it.confianza, archivo_url: it.archivoUrl,
+        cuenta: it.cuenta, confianza: it.confianza, archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null,
         rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
         fecha_emision: (it as any).fechaEmision || null, observaciones: (it as any).observaciones || null,
       })))
@@ -181,6 +183,8 @@ function NuevaComprobacionInner() {
     if (!anticipoSel)              { showToast("⚠ Selecciona el anticipo a comprobar", false); return }
     if (itemsValidos.length === 0) { showToast("⚠ Agrega al menos un comprobante XML válido", false); return }
     if (total <= 0)                { showToast("⚠ El total es cero", false); return }
+    const faltaPdf = pendientesDePdf(itemsValidos)
+    if (faltaPdf) { showToast("⚠ " + faltaPdf, false); return }
     const sinCom = itemsValidos.filter(it => isComidas(it.cuenta, catalogoGastos) && !(it as any).observaciones?.trim())
     if (sinCom.length > 0) { showToast("⚠ Indica número y nombre de comensales en gastos de alimentos", false); return }
 
@@ -322,7 +326,7 @@ function NuevaComprobacionInner() {
                       {it.uuid ? it.uuid.slice(0, 18) + "…" : "—"}
                     </span>
                   </td>
-                  <td className="cell-title" style={{ fontSize: 12 }}>{it.emisor}</td>
+                  <td className="cell-title" style={{ fontSize: 12 }}>{it.emisor}<div><PdfFactura i={i} items={items} setItems={setItems} carpeta={anticipoSel?.id}/></div></td>
                   <td className="cell-sub" style={{ fontSize: 11, maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {it.concepto}
                     {it.duplicado && (
