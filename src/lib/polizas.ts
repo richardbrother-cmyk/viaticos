@@ -110,19 +110,30 @@ export function generarPolizas(
             url: cf.archivoUrl || null, uuid: cf.uuid || null, emisor: cf.emisor || null, total: cf.total || 0,
           }))
 
+        // Un renglón por cuenta de gasto: las facturas de la misma cuenta se suman para capturar
+        // la póliza con menos movimientos. El detalle factura por factura sigue en la solicitud.
+        const porCuenta = new Map<string, { monto: number; descs: string[] }>()
         items.forEach(it => {
           if (it.monto <= 0) return
-          const meta = findCuenta(it.cuenta) || { nombre: it.cuenta }
-          lineas.push({ ...base, division, cuenta: it.cuenta, nombreCuenta: meta.nombre,
-            tipo: "C", debe: it.monto, haber: 0,
-            concepto: [it.desc || s.concepto, (it as any).observaciones].filter(Boolean).join(' — '), proveedor: u.nombre, usuario: u.nombre,
+          const g = porCuenta.get(it.cuenta) || { monto: 0, descs: [] }
+          g.monto += it.monto
+          if (it.desc) g.descs.push(it.desc)
+          porCuenta.set(it.cuenta, g)
+        })
+        porCuenta.forEach((g, cuenta) => {
+          const meta = findCuenta(cuenta) || { nombre: cuenta }
+          const n = items.filter(it => it.cuenta === cuenta && it.monto > 0).length
+          lineas.push({ ...base, division, cuenta, nombreCuenta: meta.nombre,
+            tipo: "C", debe: Math.round(g.monto * 100) / 100, haber: 0,
+            concepto: n === 1 ? (g.descs[0] || s.concepto) : `${meta.nombre} · ${n} comprobantes · ${s.concepto}`,
+            proveedor: u.nombre, usuario: u.nombre,
             ref: s.id, _archivos: archivos })
         })
 
         // Lo que rebasó la tolerancia no es gasto de la empresa: se resta de la cuenta de mayor importe
         const noReconocido = Math.min(s.excedenteNoReconocido || 0, items.reduce((a, it) => a + Math.max(0, it.monto), 0))
         if (noReconocido > 0) {
-          const mayor = items.reduce((m, it) => (it.monto > m.monto ? it : m), items[0])
+          const mayor = { cuenta: [...porCuenta.entries()].reduce((m, e) => (e[1].monto > m[1].monto ? e : m))[0] }
           const meta = findCuenta(mayor.cuenta) || { nombre: mayor.cuenta }
           lineas.push({ ...base, division, cuenta: mayor.cuenta, nombreCuenta: meta.nombre,
             tipo: "A", debe: 0, haber: noReconocido,

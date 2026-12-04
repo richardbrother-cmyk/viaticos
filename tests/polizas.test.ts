@@ -62,6 +62,14 @@ describe("pólizas: excedente y división", () => {
     expect(l.map(x => [x.cuenta, x.debe, x.haber])).toEqual([["6001", 900, 0], ["6002", 350, 0], ["6001", 0, 150], ["6000000", 0, 1100]])
     expect(l.reduce((a, x) => a + x.debe - x.haber, 0)).toBe(0)
   })
+  it("suma en un solo renglón las facturas de la misma cuenta", () => {
+    const l = generarPolizas([sol({ id: "CMP-2", tipo: "comprobacion", usuario: "uuid-largo-1", monto: 500, status: "validado", anticipoRef: "ANT-1",
+      cfdi: [{ cuenta: "6006", total: 38, concepto: "Caseta 1" }, { cuenta: "6001", total: 300.1, concepto: "Hotel" }, { cuenta: "6006", total: 58, concepto: "Caseta 2" },
+        { cuenta: "6006", total: 64.2, concepto: "Caseta 3" }, { cuenta: "6006", total: 0, concepto: "PDF adjunto" }] })] as any, us, centros, [{ cuenta: "6006", nombre: "Peajes" }] as any, filtros)
+    expect(l.map(x => [x.cuenta, x.debe, x.haber])).toEqual([["6006", 160.2, 0], ["6001", 300.1, 0], ["6000000", 0, 460.3]])
+    expect(l[0].concepto).toBe("Peajes · 3 comprobantes · " + l[2].concepto)
+    expect(l[1].concepto).toBe("Hotel")
+  })
   it("el reembolso por excedente no genera póliza propia", () => {
     expect(generarPolizas([sol({ id: "REE-9X", tipo: "reembolso", usuario: "uuid-largo-1", monto: 100, status: "comprobado", excedenteDe: "CMP-1" })] as any, us, centros, [], filtros)).toEqual([])
   })
