@@ -11,6 +11,7 @@ import { CheckCircle2, Check, PiggyBank } from "lucide-react"
 import type { Solicitud } from "@/types"
 import { SkeletonList } from "@/components/ui/Skeleton"
 
+import { adminCubre, divisionesDe } from "../../../../server/core/negocio"
 export default function TesoreriaLiberarPage() {
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
   const [usuarios, setUsuarios] = useState<Record<string,any>>({})
@@ -18,6 +19,7 @@ export default function TesoreriaLiberarPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [procesando, setProcesando] = useState(false)
   const [userId, setUserId] = useState<string | null>(null)
+  const [alcance, setAlcance] = useState<string[]>([])
 
   const load = useCallback(async () => {
     const sb = createClient()
@@ -30,14 +32,18 @@ export default function TesoreriaLiberarPage() {
         .select("id, tipo, concepto, monto, fecha, status, usuario_id, saldo_pendiente, anticipo_ref")
         .eq("status", "validado")
         .order("fecha", { ascending: true }),
-      sb.from("usuarios").select("id, nombre, iniciales"),
+      sb.from("usuarios").select("id, nombre, iniciales, rol, division, divisiones_admin"),
     ])
 
     const usrMap: Record<string,any> = {}
     ;(usrRes.data||[]).forEach((u:any) => { usrMap[u.id] = u })
     setUsuarios(usrMap)
 
-    setSolicitudes((solRes.data || []).map((s: any) => ({
+    // Un tesorero con divisiones asignadas solo ve los pagos de esas divisiones
+    const yoRow = usrMap[user.id]
+    const limitado = yoRow?.rol === "tesoreria"
+    setAlcance(limitado ? divisionesDe(yoRow) : [])
+    setSolicitudes((solRes.data || []).filter((s: any) => !limitado || adminCubre(yoRow, usrMap[s.usuario_id]?.division)).map((s: any) => ({
       id: s.id, tipo: s.tipo, concepto: s.concepto, usuario: s.usuario_id,
       monto: parseFloat(s.monto) || 0, fecha: new Date(s.fecha),
       status: s.status, saldoPendiente: parseFloat(s.saldo_pendiente) || 0,
@@ -138,7 +144,7 @@ export default function TesoreriaLiberarPage() {
       <div className="page-head">
         <div>
           <h1 className="page-title">Liberar pagos</h1>
-          <div className="page-sub">{solicitudes.length} autorizadas pendientes de dispersión</div>
+          <div className="page-sub">{solicitudes.length} autorizadas pendientes de dispersión{alcance.length > 0 && ` · ${alcance.length === 1 ? "división" : "divisiones"} ${alcance.join(", ")}`}</div>
         </div>
         <SegmentedNav items={TESORERIA_TABS} ariaLabel="Vistas de tesorería"/>
       </div>

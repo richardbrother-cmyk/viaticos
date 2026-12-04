@@ -131,7 +131,7 @@ export function importarUsuarios(c: Ctx, a: { filas: Row[]; aplicar?: boolean })
 
     // Divisiones que valida un administrador (vacío = todas). Si la columna no viene, se conserva lo que tenía
     const divs = f.divisiones_admin === undefined ? txt(actual?.divisiones_admin) : txt(f.divisiones_admin).split(/[,;|\s]+/).filter(Boolean).join(",")
-    if (divs && rol !== "admin") err(i, "divisiones_admin solo aplica a usuarios con rol admin")
+    if (divs && rol !== "admin" && rol !== "tesoreria") err(i, "divisiones_admin solo aplica a usuarios con rol admin o tesoreria")
     else if (divs && divisiones.size) { const mal = divs.split(",").filter(d => !divisiones.has(d)); if (mal.length) err(i, `No existe la división ${mal.join(", ")} indicada en divisiones_admin`) }
 
     // Quien hace la carga no puede quitarse a sí mismo el acceso de administración

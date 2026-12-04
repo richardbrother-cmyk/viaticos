@@ -71,7 +71,7 @@ export default function AdminUsuariosPage() {
       ...(!editando.correo ? (correoNuevo ? { correo: correoNuevo, administrado_por: null } : { administrado_por: editando.administrado_por || null }) : {}),
       acceso_polizas: !!editando.correo && editando.acceso_polizas === true,
       ver_todo: !!editando.correo && editando.ver_todo === true,
-      divisiones_admin: editando.rol === "admin" ? (editando.divisiones_admin || null) : null,
+      divisiones_admin: ["admin", "tesoreria"].includes(editando.rol) ? (editando.divisiones_admin || null) : null,
       division:editando.division||"4105", clabe:editando.clabe||null, banco:editando.banco||null,
       iniciales:editando.nombre.split(" ").map((p:string)=>p[0]).slice(0,2).join("").toUpperCase(),
     }
@@ -259,9 +259,9 @@ export default function AdminUsuariosPage() {
           <FormField label="Banco">
             <input className="input" value={editando.banco||""} onChange={e=>setEditando({...editando,banco:e.target.value})}/>
           </FormField>
-          {editando.rol === "admin" && divisiones.length > 0 && (
+          {["admin", "tesoreria"].includes(editando.rol) && divisiones.length > 0 && (
             <div style={{gridColumn:"1 / -1"}}>
-              <div style={{fontSize:13,fontWeight:500,marginBottom:6}}>Divisiones que autoriza y valida</div>
+              <div style={{fontSize:13,fontWeight:500,marginBottom:6}}>{editando.rol === "tesoreria" ? "Divisiones cuyos pagos libera" : "Divisiones que autoriza y valida"}</div>
               <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
                 {divisiones.map((d:any)=>{
                   const elegidas = String(editando.divisiones_admin||"").split(",").filter(Boolean)
@@ -310,7 +310,7 @@ export default function AdminUsuariosPage() {
                   </div></td>
                   <td className="mono" data-label="No. empleado" style={{fontSize:12,color:u.numero_empleado?"var(--text-2)":"var(--warn)"}}>{u.numero_empleado || "Falta"}</td>
                   <td className="cell-sub" style={{fontSize:12,color:"var(--text-3)"}}>{u.correo || <>Sin correo · lo administra {usuarios.find((x:any)=>x.id===u.administrado_por)?.nombre || "nadie"}</>}</td>
-                  <td data-label="Rol"><span style={{fontSize:11,padding:"2px 10px",borderRadius:12,background:ROL_COLOR[u.rol]+"22",color:ROL_COLOR[u.rol],fontWeight:600}}>{u.rol}</span>{u.rol==="admin" && u.divisiones_admin && <span title="Divisiones que autoriza y valida" style={{fontSize:11,padding:"2px 8px",borderRadius:12,marginLeft:6,background:"var(--surface-2)",color:"var(--text-2)",fontWeight:600}}>Div. {String(u.divisiones_admin).split(",").join(", ")}</span>}{u.ver_todo===true && <span title="Consulta general: ve todas las solicitudes y reportes" style={{fontSize:11,padding:"2px 8px",borderRadius:12,marginLeft:6,background:"var(--accent-soft)",color:"var(--accent)",fontWeight:600}}>Ve todo</span>}{u.acceso_polizas===true && <span style={{fontSize:11,padding:"2px 8px",borderRadius:12,marginLeft:6,background:"var(--accent-soft)",color:"var(--accent)",fontWeight:600}}>Pólizas</span>}</td>
+                  <td data-label="Rol"><span style={{fontSize:11,padding:"2px 10px",borderRadius:12,background:ROL_COLOR[u.rol]+"22",color:ROL_COLOR[u.rol],fontWeight:600}}>{u.rol}</span>{["admin","tesoreria"].includes(u.rol) && u.divisiones_admin && <span title={u.rol==="tesoreria" ? "Divisiones cuyos pagos libera" : "Divisiones que autoriza y valida"} style={{fontSize:11,padding:"2px 8px",borderRadius:12,marginLeft:6,background:"var(--surface-2)",color:"var(--text-2)",fontWeight:600}}>Div. {String(u.divisiones_admin).split(",").join(", ")}</span>}{u.ver_todo===true && <span title="Consulta general: ve todas las solicitudes y reportes" style={{fontSize:11,padding:"2px 8px",borderRadius:12,marginLeft:6,background:"var(--accent-soft)",color:"var(--accent)",fontWeight:600}}>Ve todo</span>}{u.acceso_polizas===true && <span style={{fontSize:11,padding:"2px 8px",borderRadius:12,marginLeft:6,background:"var(--accent-soft)",color:"var(--accent)",fontWeight:600}}>Pólizas</span>}</td>
                   <td className="mono" data-label="División" style={{fontSize:12}}>{u.division||"4105"}</td>
                   <td data-label="Centro" style={{fontSize:12,color:"var(--text-3)"}}>{centros.find((c:any)=>c.id===u.centro_id)?.nombre||"—"}</td>
                   <td className="cell-actions"><div style={{display:"flex",gap:4}}>

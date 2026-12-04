@@ -460,7 +460,7 @@ var App = (() => {
             throw new ErrorApp("Ya existe un usuario con ese correo", "23505");
         }
         if (despues.divisiones_admin) {
-          if (despues.rol !== "admin" && despues.rol !== "demo") return false;
+          if (!["admin", "demo", "tesoreria"].includes(despues.rol)) return false;
           const validas = new Set(c.store.rows("divisiones").map((d) => String(d.codigo)));
           const mal = divisionesDe(despues).filter((d) => !validas.has(d));
           if (mal.length) throw new ErrorApp(`No existe la divisi\xF3n ${mal.join(", ")}`, "23503");
@@ -486,6 +486,8 @@ var App = (() => {
         if (despues.poliza_sap !== antes.poliza_sap || despues.poliza_capturada_por !== antes.poliza_capturada_por || despues.poliza_capturada_at !== antes.poliza_capturada_at) return false;
         if (c.esAdmin && despues.status !== antes.status && ["autorizado", "validado"].includes(despues.status) && !c.esMiEquipo(antes.usuario_id) && !adminCubre(c.yo, dueno?.division))
           throw new ErrorApp(`Esta solicitud es de la divisi\xF3n ${dueno?.division || "sin divisi\xF3n"}, que no tienes asignada (${divisionesDe(c.yo).join(", ")})`, "42501");
+        if (c.rol === "tesoreria" && antes.status === "validado" && despues.status !== antes.status && !adminCubre(c.yo, dueno?.division))
+          throw new ErrorApp(`Este pago es de la divisi\xF3n ${dueno?.division || "sin divisi\xF3n"}, que no tienes asignada (${divisionesDe(c.yo).join(", ")})`, "42501");
         if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false;
         return true;
       }
@@ -919,7 +921,7 @@ var App = (() => {
       if (activo === null) err(i, 'activo debe ser "si" o "no"');
       if (acceso && administrado_por) err(i, "Una persona sin correo no puede tener acceso a p\xF3lizas");
       const divs = f.divisiones_admin === void 0 ? txt(actual?.divisiones_admin) : txt(f.divisiones_admin).split(/[,;|\s]+/).filter(Boolean).join(",");
-      if (divs && rol !== "admin") err(i, "divisiones_admin solo aplica a usuarios con rol admin");
+      if (divs && rol !== "admin" && rol !== "tesoreria") err(i, "divisiones_admin solo aplica a usuarios con rol admin o tesoreria");
       else if (divs && divisiones.size) {
         const mal = divs.split(",").filter((d) => !divisiones.has(d));
         if (mal.length) err(i, `No existe la divisi\xF3n ${mal.join(", ")} indicada en divisiones_admin`);

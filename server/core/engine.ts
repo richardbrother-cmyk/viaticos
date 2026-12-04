@@ -189,9 +189,9 @@ const Reglas = {
         if (c.store.rows("usuarios").some(u => u.id !== antes.id && String(u.correo || "").toLowerCase() === correo))
           throw new ErrorApp("Ya existe un usuario con ese correo", "23505")
       }
-      // Las divisiones asignadas solo tienen sentido en un administrador, y deben existir
+      // Las divisiones asignadas solo tienen sentido en administración y tesorería, y deben existir
       if (despues.divisiones_admin) {
-        if (despues.rol !== "admin" && despues.rol !== "demo") return false
+        if (!["admin", "demo", "tesoreria"].includes(despues.rol)) return false
         const validas = new Set(c.store.rows("divisiones").map(d => String(d.codigo)))
         const mal = divisionesDe(despues).filter(d => !validas.has(d))
         if (mal.length) throw new ErrorApp(`No existe la división ${mal.join(", ")}`, "23503")
@@ -228,6 +228,9 @@ const Reglas = {
       if (c.esAdmin && despues.status !== antes.status && ["autorizado", "validado"].includes(despues.status)
         && !c.esMiEquipo(antes.usuario_id) && !adminCubre(c.yo, dueno?.division))
         throw new ErrorApp(`Esta solicitud es de la división ${dueno?.division || "sin división"}, que no tienes asignada (${divisionesDe(c.yo).join(", ")})`, "42501")
+      // Un tesorero con divisiones asignadas solo libera los pagos de esas divisiones
+      if (c.rol === "tesoreria" && antes.status === "validado" && despues.status !== antes.status && !adminCubre(c.yo, dueno?.division))
+        throw new ErrorApp(`Este pago es de la división ${dueno?.division || "sin división"}, que no tienes asignada (${divisionesDe(c.yo).join(", ")})`, "42501")
       // El solicitante no puede aprobarse a sí mismo: los estados de aprobación
       // solo los ponen gerente, administración o tesorería.
       if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false

@@ -623,3 +623,19 @@ describe("borrador de comprobación", () => {
     expect(q({ table: "solicitudes", op: "insert", values: { ...borrador, id: "ANT-B3", tipo: "anticipo" } }).error).toBeTruthy()
   })
 })
+
+describe("tesorería por división", () => {
+  it("un tesorero con divisiones asignadas solo libera los pagos de esas divisiones", () => {
+    const asignar = (id: string, divs: string | null) => q({ table: "usuarios", op: "update", values: { divisiones_admin: divs }, filters: [eq("id", id)], returning: true })
+    const validada = store.rows("solicitudes").find(s => s.status === "validado")!
+    const liberar = () => q({ table: "solicitudes", op: "update", values: { status: "liberado" }, filters: [eq("id", validada.id)], returning: true })
+    como("admin")
+    expect(asignar("tesoreria", "4106").error).toBeNull()
+    expect(asignar("usuario", "4106").error).toBeTruthy() // solo administración y tesorería
+    como("tesoreria")
+    expect(liberar().error.message).toMatch(/división 4105, que no tienes asignada \(4106\)/)
+    como("admin"); asignar("tesoreria", "4105,4106")
+    como("tesoreria")
+    expect(liberar().data[0].status).toBe("liberado")
+  })
+})

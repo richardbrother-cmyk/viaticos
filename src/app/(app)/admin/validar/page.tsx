@@ -7,7 +7,7 @@ import { TipoBadge } from "@/components/ui/StatusBadge"
 import { registrarPaso } from "@/lib/notify"
 import { sesion } from "@/lib/sesion"
 import { recalcularAnticipo, generarReembolsoExcedente } from "@/lib/anticipos"
-import { adminCubre, divisionesDe } from "../../../../../server/core/negocio"
+import { adminCubre, adminsPara, divisionesDe } from "../../../../../server/core/negocio"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { CheckCircle2, Check, RefreshCw, Inbox, Banknote, Clock } from "lucide-react"
 import { StatCards } from "@/components/ui/StatCards"
@@ -66,7 +66,8 @@ export default function AdminValidarPage() {
     if (error) { setProcesando(null); await load(); return }
     await generarReembolsoExcedente(id)
 
-    const tesoreria = Object.values(usuarios).filter((u:any)=>u.rol==="tesoreria" && u.activo!==false).map((u:any)=>u.id)
+    // Solo los tesoreros que tienen asignada la división del solicitante (todos, si ninguno la tiene)
+    const tesoreria = adminsPara(Object.values(usuarios).filter((u:any)=>u.rol==="tesoreria" && u.activo!==false) as any[], usuarios[s.usuario]?.division).map((u:any)=>u.id)
     // Bitácora y avisos (tesorería y solicitante) salen juntos, en un solo viaje
     const registro = registrarPaso(id, "validado", "Validado por administrador — listo para tesorería", [
       { ids: tesoreria, titulo: "Nueva solicitud para liberar", ruta: "/tesoreria", tipo: "liberacion",

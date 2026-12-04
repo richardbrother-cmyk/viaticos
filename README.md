@@ -101,6 +101,10 @@ En Administración → Usuarios hay una casilla **Consulta general** (columna `v
 
 En Administración → Usuarios → Editar, a un usuario con rol admin se le pueden marcar las **divisiones que autoriza y valida** (columna `divisiones_admin`, códigos separados por coma). Sin marcar ninguna atiende todas. Con divisiones asignadas, a ese administrador solo le llegan los avisos de las solicitudes de esas divisiones, solo las ve en Validar y en Por aprobar, y el servidor rechaza que autorice o valide las de otra división. La división de una solicitud es la del solicitante. Si ninguna persona tiene asignada una división, el aviso llega a todos los administradores para que no se pierda.
 
+### Tesoreros por división
+
+Lo mismo aplica a tesorería: en Usuarios, a cada tesorero se le marcan las divisiones cuyos pagos libera. En **Liberar pagos** solo ve esas, solo a él le llega el aviso de "nueva solicitud para liberar" y el servidor no le deja liberar un pago de otra división. Sin ninguna marcada atiende todas.
+
 ## Pólizas capturadas en SAP
 
 En Pólizas, cada póliza tiene la casilla **Capturada en SAP** y un campo para el número de documento. Al marcarla se guarda el documento, quién la capturó y cuándo (columnas `poliza_sap`, `poliza_capturada_por` y `poliza_capturada_at` de la solicitud) y queda en la línea de tiempo. Se puede filtrar por pendientes o capturadas, y el CSV incluye ambas columnas. Puede marcar quien tenga rol contador o admin, o el permiso de acceso a pólizas.

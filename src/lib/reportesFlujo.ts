@@ -99,7 +99,7 @@ export function pendientesPorResponsable(solicitudes: SolicitudMinP[], usuarios:
     const dueno = porId.get(s.usuario_id)
     let responsables: string[]
     if (s.status === "devuelto") responsables = [dueno?.administrado_por || s.usuario_id]
-    else if (s.status === "validado") responsables = tesoreria.map(u => u.id)
+    else if (s.status === "validado") responsables = adminsPara(tesoreria, dueno?.division).map(u => u.id)
     else {
       const adminsDiv = adminsPara(admins, dueno?.division).map(u => u.id)
       const g = dueno?.gerente_id ? porId.get(dueno.gerente_id) : undefined

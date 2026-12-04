@@ -39,7 +39,7 @@ const AYUDA: [string, string][] = [
   ["banco", "Opcional."],
   ["acceso_polizas", "si o no. Vacío = no."],
   ["ver_todo", "si o no. Consulta general: ve todas las solicitudes y reportes (directores). Vacío = no."],
-  ["divisiones_admin", "Solo para rol admin: divisiones que autoriza y valida, separadas por coma. Vacío = todas."],
+  ["divisiones_admin", "Solo para rol admin o tesoreria: divisiones que atiende (autorizar y validar, o liberar pagos), separadas por coma. Vacío = todas."],
   ["activo", "si o no. Vacío = si. Con \"no\" la persona deja de poder entrar."],
 ]
 
