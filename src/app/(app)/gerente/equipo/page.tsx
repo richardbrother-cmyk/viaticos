@@ -6,19 +6,36 @@ import { fmtMXN } from "@/lib/format"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Users } from "lucide-react"
 import { SkeletonCards } from "@/components/ui/Skeleton"
+import { subordinados } from "../../../../../server/core/negocio"
 
 export default function GerenteEquipoPage() {
   const router = useRouter()
   const [equipo, setEquipo] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
 
+  // Con el permiso "equipo completo" se incluye a quienes reportan a mis reportes, a cualquier nivel
+  const [yo, setYo] = useState<string>("")
+  const [nombres, setNombres] = useState<Record<string,string>>({})
+
   useEffect(()=>{
     const sb = createClient()
-    sb.auth.getUser().then(({data:{user}})=>{
+    sb.auth.getUser().then(async ({data:{user}})=>{
       if(!user) return
-      sb.from("usuarios").select("id,nombre,iniciales,correo,rol,division,solicitudes(id,status,monto,saldo_pendiente,tipo)")
-        .eq("gerente_id",user.id).eq("activo",true).order("nombre")
-        .then(({data})=>{ setEquipo(data||[]); setLoading(false) })
+      setYo(user.id)
+      const { data: todos } = await sb.from("usuarios").select("id,nombre,gerente_id,ver_arbol")
+      const mapa: Record<string,string> = {}
+      ;(todos||[]).forEach((u:any)=>{ mapa[u.id]=u.nombre })
+      setNombres(mapa)
+      const completo = (todos||[]).find((u:any)=>u.id===user.id)?.ver_arbol === true
+      const ids = completo
+        ? [...subordinados(todos||[], user.id)]
+        : (todos||[]).filter((u:any)=>u.gerente_id===user.id).map((u:any)=>u.id)
+      if (ids.length === 0) { setLoading(false); return }
+      const { data } = await sb.from("usuarios").select("id,nombre,iniciales,correo,rol,division,gerente_id,solicitudes(id,status,monto,saldo_pendiente,tipo)")
+        .in("id",ids).eq("activo",true).order("nombre")
+      // Primero los reportes directos, luego el resto
+      setEquipo((data||[]).sort((a:any,b:any)=>Number(b.gerente_id===user.id)-Number(a.gerente_id===user.id)))
+      setLoading(false)
     })
   },[])
 
@@ -48,6 +65,7 @@ export default function GerenteEquipoPage() {
                   <div>
                     <div style={{fontWeight:600,fontSize:14}}>{u.nombre}</div>
                     <div style={{fontSize:11,color:"var(--text-3)"}}>{u.correo}</div>
+                    {u.gerente_id!==yo && <div style={{fontSize:11,color:"var(--text-3)"}}>Reporta a {nombres[u.gerente_id]||"otra persona"}</div>}
                   </div>
                 </div>
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>

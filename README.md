@@ -97,6 +97,10 @@ En Administración → Usuarios:
 
 En Administración → Usuarios hay una casilla **Consulta general** (columna `ver_todo`). Quien la tiene ve todas las solicitudes, sus comprobantes y los reportes completos, y le aparece "Todas las sol." en el menú. Es de solo lectura: no cambia a quién autoriza ni qué avisos recibe. Un director se configura con rol `gerente`, como gerente directo de sus gerentes, y con esta casilla marcada: autoriza solo a sus gerentes y ve a toda la empresa.
 
+La casilla **Equipo completo** (columna `ver_arbol`) es para gerentes que tienen a otros gerentes a su cargo: además de sus reportes directos, consultan las solicitudes de quienes reportan a ellos, en todos los niveles, y los ven en "Mi equipo" con la leyenda "Reporta a …". Es solo de consulta: cada solicitud la sigue autorizando el gerente directo.
+
+Las bandejas "Por aprobar" y "Validar (Admin)" de un administrador se dividen en dos bloques: primero **Personas a tu cargo** (quienes le reportan directamente) y después el resto de lo que le toca por división.
+
 ## Administradores por división
 
 En Administración → Usuarios → Editar, a un usuario con rol admin se le pueden marcar las **divisiones que autoriza y valida** (columna `divisiones_admin`, códigos separados por coma). Sin marcar ninguna atiende todas. Con divisiones asignadas, a ese administrador solo le llegan los avisos de las solicitudes de esas divisiones, solo las ve en Validar y en Por aprobar, y el servidor rechaza que autorice o valide las de otra división. La división de una solicitud es la del solicitante. Si ninguna persona tiene asignada una división, el aviso llega a todos los administradores para que no se pierda.

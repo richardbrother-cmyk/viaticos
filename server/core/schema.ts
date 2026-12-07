@@ -21,10 +21,10 @@ export const SCHEMA: Record<string, TableDef> = {
     pk: "id",
     cols: {
       id: "s", numero_empleado: "s", nombre: "s", iniciales: "s", correo: "s", rol: "s", centro_id: "s", gerente_id: "s",
-      division: "s", clabe: "s", banco: "s", activo: "b", notif_correo: "b", administrado_por: "s", acceso_polizas: "b", ver_todo: "b", divisiones_admin: "s",
+      division: "s", clabe: "s", banco: "s", activo: "b", notif_correo: "b", administrado_por: "s", acceso_polizas: "b", ver_todo: "b", ver_arbol: "b", divisiones_admin: "s",
       suplente_id: "s", suplente_desde: "s", suplente_hasta: "s", created_at: "s",
     },
-    defaults: { id: "uuid", activo: true, notif_correo: true, acceso_polizas: false, ver_todo: false, created_at: "now" },
+    defaults: { id: "uuid", activo: true, notif_correo: true, acceso_polizas: false, ver_todo: false, ver_arbol: false, created_at: "now" },
   },
   centros: {
     pk: "id",

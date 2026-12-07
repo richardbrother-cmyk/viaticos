@@ -39,6 +39,7 @@ const AYUDA: [string, string][] = [
   ["banco", "Opcional."],
   ["acceso_polizas", "si o no. Vacío = no."],
   ["ver_todo", "si o no. Consulta general: ve todas las solicitudes y reportes (directores). Vacío = no."],
+  ["ver_arbol", "si o no. Equipo completo: además de sus reportes directos ve a quienes reportan a ellos, en todos los niveles. Vacío = no."],
   ["divisiones_admin", "Solo para rol admin o tesoreria: divisiones que atiende (autorizar y validar, o liberar pagos), separadas por coma. Vacío = todas."],
   ["activo", "si o no. Vacío = si. Con \"no\" la persona deja de poder entrar."],
 ]
@@ -51,7 +52,7 @@ export async function exportarUsuarios(): Promise<number> {
   const filas = us.map((u: any) => [
     u.numero_empleado || "", u.nombre || "", u.correo || "", u.rol || "", u.centro_id || "", u.division || "",
     numero(u.gerente_id), numero(u.administrado_por), u.clabe || "", u.banco || "",
-    u.acceso_polizas === true ? "si" : "no", u.ver_todo === true ? "si" : "no", u.divisiones_admin || "", u.activo === false ? "no" : "si",
+    u.acceso_polizas === true ? "si" : "no", u.ver_todo === true ? "si" : "no", u.ver_arbol === true ? "si" : "no", u.divisiones_admin || "", u.activo === false ? "no" : "si",
   ])
   descargarCSV(`usuarios_${new Date().toISOString().slice(0, 10)}.csv`, aCSV([[...COLUMNAS], ...filas], COMO_TEXTO))
   return filas.length

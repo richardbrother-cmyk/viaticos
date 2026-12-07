@@ -121,3 +121,20 @@ export function leerDiasAlerta(valor: unknown, defecto: string): number {
   const n = parseInt(String(valor ?? ""), 10)
   return Number.isFinite(n) && n >= 0 && n <= 365 ? n : parseInt(defecto, 10)
 }
+
+/**
+ * Personas que están debajo de alguien en el organigrama, a cualquier nivel: sus reportes directos,
+ * los de ellos, y así hacia abajo. Tolera ciclos en los datos (A reporta a B y B a A).
+ */
+export function subordinados(usuarios: { id: string; gerente_id?: string | null }[], jefeId: string): Set<string> {
+  const porJefe = new Map<string, string[]>()
+  usuarios.forEach(u => { if (u.gerente_id) porJefe.set(String(u.gerente_id), [...(porJefe.get(String(u.gerente_id)) || []), String(u.id)]) })
+  const vistos = new Set<string>(), cola = [String(jefeId)]
+  while (cola.length) {
+    for (const id of porJefe.get(cola.pop() as string) || []) {
+      if (id === String(jefeId) || vistos.has(id)) continue
+      vistos.add(id); cola.push(id)
+    }
+  }
+  return vistos
+}

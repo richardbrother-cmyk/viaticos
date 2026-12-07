@@ -38,7 +38,7 @@ export default function AdminUsuariosPage() {
   const [loading, setLoading] = useState(true)
   const [editando, setEditando] = useState<any|null>(null)
   const [creando, setCreando] = useState(false)
-  const [nuevoForm, setNuevoForm] = useState({ numero_empleado:"", nombre:"", correo:"", rol:"usuario", centro_id:"", gerente_id:"", division:"4105", sinCorreo:false, administrado_por:"", acceso_polizas:false, ver_todo:false, divisiones_admin:"" })
+  const [nuevoForm, setNuevoForm] = useState({ numero_empleado:"", nombre:"", correo:"", rol:"usuario", centro_id:"", gerente_id:"", division:"4105", sinCorreo:false, administrado_por:"", acceso_polizas:false, ver_todo:false, ver_arbol:false, divisiones_admin:"" })
   const [guardando, setGuardando] = useState(false)
   const [cargaMasiva, setCargaMasiva] = useState(false)
   const [busqueda, setBusqueda] = useState("")
@@ -71,6 +71,7 @@ export default function AdminUsuariosPage() {
       ...(!editando.correo ? (correoNuevo ? { correo: correoNuevo, administrado_por: null } : { administrado_por: editando.administrado_por || null }) : {}),
       acceso_polizas: !!editando.correo && editando.acceso_polizas === true,
       ver_todo: !!editando.correo && editando.ver_todo === true,
+      ver_arbol: !!editando.correo && editando.ver_arbol === true,
       divisiones_admin: ["admin", "tesoreria"].includes(editando.rol) ? (editando.divisiones_admin || null) : null,
       division:editando.division||"4105", clabe:editando.clabe||null, banco:editando.banco||null,
       iniciales:editando.nombre.split(" ").map((p:string)=>p[0]).slice(0,2).join("").toUpperCase(),
@@ -82,17 +83,17 @@ export default function AdminUsuariosPage() {
   }
 
   const crearUsuario = async () => {
-    const { numero_empleado,nombre,correo,rol,centro_id,gerente_id,division,sinCorreo,administrado_por,acceso_polizas,ver_todo,divisiones_admin } = nuevoForm
+    const { numero_empleado,nombre,correo,rol,centro_id,gerente_id,division,sinCorreo,administrado_por,acceso_polizas,ver_todo,ver_arbol,divisiones_admin } = nuevoForm
     if (!centro_id) { showToast("⚠ Debe asignar un Centro de beneficio al usuario"); return }
     if (!numero_empleado.trim()) { showToast("⚠ El número de empleado es obligatorio"); return }
     if (!nombre.trim()) { showToast("⚠ El nombre es obligatorio"); return }
     if (sinCorreo ? !administrado_por : !correo.trim()) { showToast(sinCorreo ? "⚠ Elige quién administra sus viáticos" : "⚠ El correo es obligatorio"); return }
     setGuardando(true)
     try {
-      await callWorker("createUser", { numero_empleado:numero_empleado.trim(),nombre,email:sinCorreo?"":correo,rol:sinCorreo?"usuario":rol,administrado_por:sinCorreo?administrado_por:null,acceso_polizas:!sinCorreo&&acceso_polizas,ver_todo:!sinCorreo&&ver_todo,centro:centro_id||null,gerente:gerente_id||null,division })
+      await callWorker("createUser", { numero_empleado:numero_empleado.trim(),nombre,email:sinCorreo?"":correo,rol:sinCorreo?"usuario":rol,administrado_por:sinCorreo?administrado_por:null,acceso_polizas:!sinCorreo&&acceso_polizas,ver_todo:!sinCorreo&&ver_todo,ver_arbol:!sinCorreo&&ver_arbol,centro:centro_id||null,gerente:gerente_id||null,division })
       showToast("✓ Usuario creado")
       setCreando(false)
-      setNuevoForm({ numero_empleado:"",nombre:"",correo:"",rol:"usuario",centro_id:"",gerente_id:"",division:"4105",sinCorreo:false,administrado_por:"",acceso_polizas:false,ver_todo:false,divisiones_admin:"" })
+      setNuevoForm({ numero_empleado:"",nombre:"",correo:"",rol:"usuario",centro_id:"",gerente_id:"",division:"4105",sinCorreo:false,administrado_por:"",acceso_polizas:false,ver_todo:false, ver_arbol:false,divisiones_admin:"" })
       await load()
     } catch(e:any) { showToast("⚠ "+e.message) }
     setGuardando(false)
@@ -172,6 +173,12 @@ export default function AdminUsuariosPage() {
             <label style={{gridColumn:"1 / -1",display:"flex",gap:8,alignItems:"flex-start",fontSize:13,color:"var(--text-2)",cursor:"pointer"}}>
               <input type="checkbox" checked={nuevoForm.ver_todo} onChange={e=>setNuevoForm({...nuevoForm,ver_todo:e.target.checked})} style={{marginTop:3}}/>
               <span>Consulta general. Ve todas las solicitudes y los reportes completos, sin poder autorizar ni modificar nada fuera de lo que su rol ya le permite. Pensado para directores.</span>
+            </label>
+          )}
+          {!nuevoForm.sinCorreo && (
+            <label style={{gridColumn:"1 / -1",display:"flex",gap:8,alignItems:"flex-start",fontSize:13,color:"var(--text-2)",cursor:"pointer"}}>
+              <input type="checkbox" checked={nuevoForm.ver_arbol} onChange={e=>setNuevoForm({...nuevoForm,ver_arbol:e.target.checked})} style={{marginTop:3}}/>
+              <span>Equipo completo. Además de sus reportes directos, consulta las solicitudes de quienes reportan a ellos, en todos los niveles. Solo es de consulta: cada solicitud la sigue autorizando el gerente directo.</span>
             </label>
           )}
           <FormField label="Rol">
@@ -287,6 +294,12 @@ export default function AdminUsuariosPage() {
             <label style={{gridColumn:"1 / -1",display:"flex",gap:8,alignItems:"flex-start",fontSize:13,color:"var(--text-2)",cursor:"pointer"}}>
               <input type="checkbox" checked={editando.ver_todo===true} onChange={e=>setEditando({...editando,ver_todo:e.target.checked})} style={{marginTop:3}}/>
               <span>Consulta general. Ve todas las solicitudes y los reportes completos, sin poder autorizar ni modificar nada fuera de lo que su rol ya le permite. Pensado para directores.</span>
+            </label>
+          )}
+          {editando.correo && (
+            <label style={{gridColumn:"1 / -1",display:"flex",gap:8,alignItems:"flex-start",fontSize:13,color:"var(--text-2)",cursor:"pointer"}}>
+              <input type="checkbox" checked={editando.ver_arbol===true} onChange={e=>setEditando({...editando,ver_arbol:e.target.checked})} style={{marginTop:3}}/>
+              <span>Equipo completo. Además de sus reportes directos, consulta las solicitudes de quienes reportan a ellos, en todos los niveles. Solo es de consulta: cada solicitud la sigue autorizando el gerente directo.</span>
             </label>
           )}
         </div>}

@@ -6,7 +6,7 @@
 
 import type { Platform, Store } from "./platform"
 import { SCHEMA, RELS, TABLAS_PUBLICAS, type Row } from "./schema"
-import { anticiposSinComprobar, mensajeAnticipoBloqueado, adminCubre, divisionesDe, leerToleranciaPct, errorDeAjuste } from "./negocio"
+import { anticiposSinComprobar, mensajeAnticipoBloqueado, adminCubre, divisionesDe, leerToleranciaPct, errorDeAjuste, subordinados } from "./negocio"
 
 export interface Filtro { col: string; op: string; val: any; neg?: boolean }
 export interface Consulta {
@@ -88,7 +88,18 @@ export class Ctx {
     }
     return this.cache[tabla]
   }
-  invalidar(tabla: string) { delete this.cache[tabla] }
+  invalidar(tabla: string) { delete this.cache[tabla]; if (tabla === "usuarios") this.arbol = null }
+
+  private arbol: Set<string> | null = null
+  /**
+   * Con el permiso "ve a su equipo completo", ¿esta persona está debajo de mí a cualquier nivel?
+   * Es solo de consulta: autorizar sigue siendo cosa del gerente directo.
+   */
+  enMiArbol(usuarioId: any): boolean {
+    if (!this.uid || this.yo?.ver_arbol !== true) return false
+    if (!this.arbol) this.arbol = subordinados(this.store.rows("usuarios") as any[], this.uid)
+    return this.arbol.has(String(usuarioId))
+  }
 
   /** ¿Soy el gerente de este usuario? */
   esMiEquipo(usuarioId: any): boolean {
@@ -104,7 +115,7 @@ export class Ctx {
     if (!s) return false
     // Un borrador todavía no se ha enviado: solo lo ve su dueño
     if (s.status === "borrador") return s.usuario_id === this.uid
-    return s.usuario_id === this.uid || this.veTodas || this.esMiEquipo(s.usuario_id)
+    return s.usuario_id === this.uid || this.veTodas || this.esMiEquipo(s.usuario_id) || this.enMiArbol(s.usuario_id)
   }
 }
 
@@ -146,7 +157,7 @@ function reembolsoDeExcedenteValido(c: Ctx, r: Row): boolean {
 const Reglas = {
   ver(c: Ctx, t: string, r: Row): boolean {
     if (CATALOGOS.includes(t) || t === "usuarios") return true
-    if (t === "solicitudes") return r.usuario_id === c.uid || (r.status !== "borrador" && (c.veTodas || c.esMiEquipo(r.usuario_id)))
+    if (t === "solicitudes") return r.usuario_id === c.uid || (r.status !== "borrador" && (c.veTodas || c.esMiEquipo(r.usuario_id) || c.enMiArbol(r.usuario_id)))
     if (t === "solicitud_items" || t === "comprobantes_cfdi") return c.puedoVerSolicitud(r.solicitud_id)
     if (t === "notificaciones") return r.usuario_id === c.uid
     if (t === "bitacora") return r.solicitud_id ? c.puedoVerSolicitud(r.solicitud_id) : c.esStaff

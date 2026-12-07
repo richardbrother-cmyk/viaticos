@@ -51,13 +51,14 @@ var App = (() => {
         administrado_por: "s",
         acceso_polizas: "b",
         ver_todo: "b",
+        ver_arbol: "b",
         divisiones_admin: "s",
         suplente_id: "s",
         suplente_desde: "s",
         suplente_hasta: "s",
         created_at: "s"
       },
-      defaults: { id: "uuid", activo: true, notif_correo: true, acceso_polizas: false, ver_todo: false, created_at: "now" }
+      defaults: { id: "uuid", activo: true, notif_correo: true, acceso_polizas: false, ver_todo: false, ver_arbol: false, created_at: "now" }
     },
     centros: {
       pk: "id",
@@ -294,6 +295,21 @@ var App = (() => {
     const n = parseInt(String(valor ?? ""), 10);
     return Number.isFinite(n) && n >= 0 && n <= 365 ? n : parseInt(defecto, 10);
   }
+  function subordinados(usuarios, jefeId) {
+    const porJefe = /* @__PURE__ */ new Map();
+    usuarios.forEach((u) => {
+      if (u.gerente_id) porJefe.set(String(u.gerente_id), [...porJefe.get(String(u.gerente_id)) || [], String(u.id)]);
+    });
+    const vistos = /* @__PURE__ */ new Set(), cola = [String(jefeId)];
+    while (cola.length) {
+      for (const id of porJefe.get(cola.pop()) || []) {
+        if (id === String(jefeId) || vistos.has(id)) continue;
+        vistos.add(id);
+        cola.push(id);
+      }
+    }
+    return vistos;
+  }
 
   // server/core/engine.ts
   var ErrorApp = class extends Error {
@@ -315,6 +331,7 @@ var App = (() => {
        */
       this.yo = null;
       this.cache = {};
+      this.arbol = null;
       const correo = (p.email() || "").trim().toLowerCase();
       if (correo) {
         this.real = p.store.rows("usuarios").find((u) => String(u.correo || "").trim().toLowerCase() === correo && u.activo !== false) || null;
@@ -378,6 +395,16 @@ var App = (() => {
     }
     invalidar(tabla) {
       delete this.cache[tabla];
+      if (tabla === "usuarios") this.arbol = null;
+    }
+    /**
+     * Con el permiso "ve a su equipo completo", ¿esta persona está debajo de mí a cualquier nivel?
+     * Es solo de consulta: autorizar sigue siendo cosa del gerente directo.
+     */
+    enMiArbol(usuarioId) {
+      if (!this.uid || this.yo?.ver_arbol !== true) return false;
+      if (!this.arbol) this.arbol = subordinados(this.store.rows("usuarios"), this.uid);
+      return this.arbol.has(String(usuarioId));
     }
     /** ¿Soy el gerente de este usuario? */
     esMiEquipo(usuarioId) {
@@ -392,7 +419,7 @@ var App = (() => {
       const s = this.porId("solicitudes").get(String(solicitudId));
       if (!s) return false;
       if (s.status === "borrador") return s.usuario_id === this.uid;
-      return s.usuario_id === this.uid || this.veTodas || this.esMiEquipo(s.usuario_id);
+      return s.usuario_id === this.uid || this.veTodas || this.esMiEquipo(s.usuario_id) || this.enMiArbol(s.usuario_id);
     }
   };
   var CATALOGOS = ["centros", "divisiones", "limites_gasto", "cuentas_contables", "ajustes"];
@@ -421,7 +448,7 @@ var App = (() => {
   var Reglas = {
     ver(c, t, r) {
       if (CATALOGOS.includes(t) || t === "usuarios") return true;
-      if (t === "solicitudes") return r.usuario_id === c.uid || r.status !== "borrador" && (c.veTodas || c.esMiEquipo(r.usuario_id));
+      if (t === "solicitudes") return r.usuario_id === c.uid || r.status !== "borrador" && (c.veTodas || c.esMiEquipo(r.usuario_id) || c.enMiArbol(r.usuario_id));
       if (t === "solicitud_items" || t === "comprobantes_cfdi") return c.puedoVerSolicitud(r.solicitud_id);
       if (t === "notificaciones") return r.usuario_id === c.uid;
       if (t === "bitacora") return r.solicitud_id ? c.puedoVerSolicitud(r.solicitud_id) : c.esStaff;
@@ -916,6 +943,9 @@ var App = (() => {
       const verTodo = siNo(f.ver_todo, actual ? actual.ver_todo === true : false);
       if (verTodo === null) err(i, 'ver_todo debe ser "si" o "no"');
       if (verTodo && administrado_por) err(i, "Una persona sin correo no puede tener consulta general");
+      const verArbol = siNo(f.ver_arbol, actual ? actual.ver_arbol === true : false);
+      if (verArbol === null) err(i, 'ver_arbol debe ser "si" o "no"');
+      if (verArbol && administrado_por) err(i, "Una persona sin correo no puede ver a un equipo");
       const activo = siNo(f.activo, actual ? actual.activo !== false : true);
       if (acceso === null) err(i, 'acceso_polizas debe ser "si" o "no"');
       if (activo === null) err(i, 'activo debe ser "si" o "no"');
@@ -943,6 +973,7 @@ var App = (() => {
         banco: txt(f.banco) || (actual ? actual.banco ?? null : null),
         acceso_polizas: acceso === true,
         ver_todo: verTodo === true,
+        ver_arbol: verArbol === true,
         activo: activo !== false,
         divisiones_admin: divs || null
       };
@@ -1267,6 +1298,7 @@ Abrir en la app: ${enlace}`,
         notif_correo: true,
         acceso_polizas: !administrado_por && body.acceso_polizas === true,
         ver_todo: !administrado_por && body.ver_todo === true,
+        ver_arbol: !administrado_por && body.ver_arbol === true,
         divisiones_admin: null,
         suplente_id: null,
         suplente_desde: null,

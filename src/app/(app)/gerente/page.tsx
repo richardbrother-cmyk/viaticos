@@ -16,6 +16,15 @@ import { Dialog } from "@/components/ui/Dialog"
 import type { Solicitud } from "@/types"
 import { SkeletonList } from "@/components/ui/Skeleton"
 
+function Separador({ titulo, n }: { titulo: string; n: number }) {
+  return (
+    <div style={{display:"flex",alignItems:"center",gap:10,margin:"6px 2px 0",fontSize:12,fontWeight:600,color:"var(--text-2)"}}>
+      <span>{titulo} · {n}</span>
+      <span style={{flex:1,height:1,background:"var(--border)"}}/>
+    </div>
+  )
+}
+
 export default function GerenteBandejaPage() {
   const router = useRouter()
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
@@ -129,6 +138,11 @@ export default function GerenteBandejaPage() {
     await registro
   }
 
+  // Primero lo de la gente que me reporta directamente; después el resto de lo que me toca
+  const mias = solicitudes.filter(s => usuarios[s.usuario]?.gerente_id === userId)
+  const otras = solicitudes.filter(s => usuarios[s.usuario]?.gerente_id !== userId)
+  const grupos = [{ titulo: "Personas a tu cargo", items: mias }, { titulo: alcance.length > 0 ? "Resto de tus divisiones" : "Demás solicitudes", items: otras }].filter(g => g.items.length > 0)
+
   const totalPendiente = solicitudes.reduce((a, s) => a + s.monto, 0)
   const diasPromedio = solicitudes.length > 0
     ? Math.round(solicitudes.reduce((a, s) => a + (Date.now() - s.fecha.getTime()) / 86400000, 0) / solicitudes.length)
@@ -185,7 +199,9 @@ export default function GerenteBandejaPage() {
         <EmptyState icon={CheckCircle2} tone="success" title="Bandeja al día" text="No hay solicitudes pendientes de autorizar"/>
       ) : (
         <div style={{display:"flex",flexDirection:"column",gap:10}}>
-          {solicitudes.map(s => {
+          {grupos.map(g => [
+            grupos.length > 1 && <Separador key={g.titulo} titulo={g.titulo} n={g.items.length}/>,
+            ...g.items.map(s => {
             const u = usuarios[s.usuario]
             const dias = Math.floor((Date.now()-s.fecha.getTime())/86400000)
             return (
@@ -246,7 +262,8 @@ export default function GerenteBandejaPage() {
                 </div>
               </div>
             )
-          })}
+          }),
+          ])}
         </div>
       )}
     </>

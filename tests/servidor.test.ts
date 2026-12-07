@@ -287,6 +287,30 @@ describe("corrección de la cuenta contable de un comprobante", () => {
   })
 })
 
+describe("equipo completo (gerente de gerentes)", () => {
+  it("sin el permiso solo ve a sus directos; con él ve hacia abajo, pero no autoriza por ellos", () => {
+    // Dora es jefa de Gerardo, y Gerardo es gerente de Úrsula y Carlos
+    como("admin")
+    const { userId: dora } = llamar("adminUsuarios", { accion: "createUser", body: { numero_empleado: "D2", nombre: "Dora Directora", email: "dora@demo.test", rol: "gerente", centro: "CB-100" } })
+    q({ table: "usuarios", op: "update", values: { gerente_id: dora }, filters: [eq("id", "gerente")] })
+    const deUrsula = () => q({ table: "solicitudes", op: "select", select: "id", filters: [eq("usuario_id", "usuario")] }).data.length
+    quien = "dora@demo.test"
+    expect(deUrsula()).toBe(0)
+    como("admin")
+    q({ table: "usuarios", op: "update", values: { ver_arbol: true }, filters: [eq("id", dora)] })
+    quien = "dora@demo.test"
+    expect(deUrsula()).toBeGreaterThan(0)
+    // ve los comprobantes de esas solicitudes, pero nada de quien no está debajo de ella
+    const todas = q({ table: "solicitudes", op: "select", select: "id,usuario_id" }).data
+    const debajo = new Set(["gerente", ...store.rows("usuarios").filter(u => u.gerente_id === "gerente").map(u => u.id)])
+    expect(todas.every((s: any) => debajo.has(s.usuario_id))).toBe(true)
+    // sigue sin autorizar lo que no es de un reporte directo
+    const r = q({ table: "solicitudes", op: "update", values: { status: "autorizado" }, filters: [eq("id", "ANT-2026-1001")], returning: true })
+    expect(r.data).toEqual([])
+    expect(store.rows("solicitudes").find(x => x.id === "ANT-2026-1001")!.status).toBe("solicitado")
+  })
+})
+
 describe("consulta general (director)", () => {
   it("un gerente con el permiso ve todo, pero solo autoriza a su equipo directo", () => {
     // Gerardo es gerente de Úrsula y Carlos. Se agrega Dora como directora: jefa de Gerardo.
