@@ -1,10 +1,11 @@
 "use client"
 import { BUCKET_COMPROBANTES } from "@/lib/archivos"
-import { AlertTriangle, AlarmClock, Send, X, UploadCloud } from "lucide-react"
+import { AlertTriangle, Send, X, UploadCloud } from "lucide-react"
 import { Toast } from "@/components/ui/Toast"
 import { useState, useRef, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
+import { MotivoExcluido } from "@/components/ui/MotivoExcluido"
 import { PdfFactura } from "@/components/ui/PdfFactura"
 import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
 import { createClient } from "@/lib/supabase/client"
@@ -240,14 +241,7 @@ export default function NuevoReembolsoPage() {
                   <tr key={i} style={{ ...(it.duplicado ? { textDecoration:"line-through", opacity:0.5 } : {}) }}>
                     <td className="cell-title" style={{ fontSize:12 }}>
                       {it.emisor}<div><PdfFactura i={i} items={items} setItems={setItems} carpeta="reembolsos"/></div>
-                      {it.duplicado && (
-                        <span style={{
-                          fontSize:10, fontWeight:600, marginLeft:6,
-                          color: (it as any).vencida ? "#fbbf24" : "var(--danger)",
-                        }}>
-                          {(it as any).vencida ? <AlarmClock size={12} strokeWidth={2} style={{ verticalAlign:"-0.15em" }}/> : <AlertTriangle size={12} strokeWidth={2} style={{ verticalAlign:"-0.15em" }}/>} {it.motivoDup}
-                        </span>
-                      )}
+                      <MotivoExcluido item={it as any}/>
                     </td>
                     <td className="cell-sub" style={{ fontSize:12 }}>{it.concepto}</td>
                     <td className="cell-field" data-label="Cuenta contable">

@@ -30,7 +30,9 @@ export function acomodarPdfs<T extends CfdItem>(items: T[]): T[] {
   const quitar = new Set<number>()
   lista.forEach((pdf, i) => {
     if (!esPdfSuelto(pdf)) return
+    // Primero una factura vigente; si no, una que quedó fuera (duplicada o vencida): su PDF se va con ella
     const xml = lista.find((x, j) => j !== i && esFactura(x) && !x.archivoPdfUrl && corresponde(pdf, x))
+      || lista.find((x, j) => j !== i && !sinCfdi(x.uuid) && x.duplicado && !x.archivoPdfUrl && corresponde(pdf, x))
     if (!xml) return
     xml.archivoPdfUrl = pdf.archivoUrl
     quitar.add(i)

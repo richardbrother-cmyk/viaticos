@@ -19,4 +19,10 @@ describe("PDF de una factura", () => {
     expect(r).toHaveLength(4)
     expect(pendientesDePdf(r as any)).toBe("Falta el PDF de una factura: adjúntalo en su renglón")
   })
+  it("el PDF de una factura que quedó fuera (vencida o duplicada) se va con ella y no bloquea el envío", () => {
+    const r = acomodarPdfs([xml(U1, "consumo.xml", { duplicado: true, vencida: true }), pdf("consumo.pdf"), xml(U2, "hotel.xml", { archivoPdfUrl: "ya" })] as any)
+    expect(r).toHaveLength(2)
+    expect(r[0].archivoPdfUrl).toBe("p:consumo.pdf")
+    expect(pendientesDePdf(r.filter(x => !x.duplicado) as any)).toBeNull()
+  })
 })

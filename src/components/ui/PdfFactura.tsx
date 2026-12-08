@@ -60,6 +60,7 @@ export function PdfFactura<T extends CfdItem>({ i, items, setItems, carpeta }: P
           {facturas.map(({ x }) => <option key={x.uuid} value={x.uuid}>{x.emisor} · ${x.total.toFixed(2)}</option>)}
         </select>
       ) : "Ticket sin factura: captura su monto"}
+      {items.some(x => x.duplicado) && <div style={{ marginTop: 3, color: "var(--text-3)" }}>Si es de una factura que quedó fuera (tachada), quita este PDF con la ✕.</div>}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 "use client"
-import { AlertTriangle, AlarmClock, Send, Paperclip, X, ChevronRight, Save, Trash2 } from "lucide-react"
+import { AlertTriangle, Send, Paperclip, X, ChevronRight, Save, Trash2 } from "lucide-react"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Toast } from "@/components/ui/Toast"
 
@@ -7,6 +7,7 @@ import { avisarPendiente, quienAutoriza } from "@/lib/notify"
 import { useState, useEffect, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
+import { MotivoExcluido } from "@/components/ui/MotivoExcluido"
 import { PdfFactura } from "@/components/ui/PdfFactura"
 import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
 import { createClient } from "@/lib/supabase/client"
@@ -326,17 +327,9 @@ function NuevaComprobacionInner() {
                       {it.uuid ? it.uuid.slice(0, 18) + "…" : "—"}
                     </span>
                   </td>
-                  <td className="cell-title" style={{ fontSize: 12 }}>{it.emisor}<div><PdfFactura i={i} items={items} setItems={setItems} carpeta={anticipoSel?.id}/></div></td>
+                  <td className="cell-title" style={{ fontSize: 12 }}>{it.emisor}<div><PdfFactura i={i} items={items} setItems={setItems} carpeta={anticipoSel?.id}/></div><MotivoExcluido item={it as any}/></td>
                   <td className="cell-sub" style={{ fontSize: 11, maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {it.concepto}
-                    {it.duplicado && (
-                      <span style={{
-                        color: (it as any).vencida ? "#fbbf24" : "var(--danger)",
-                        fontSize: 10, marginLeft: 6, fontWeight: 600,
-                      }}>
-                        {(it as any).vencida ? <AlarmClock size={12} strokeWidth={2} style={{ verticalAlign:"-0.15em" }}/> : <AlertTriangle size={12} strokeWidth={2} style={{ verticalAlign:"-0.15em" }}/>} {it.motivoDup}
-                      </span>
-                    )}
                   </td>
                   <td className="cell-field" data-label="Cuenta">
                     {it.duplicado ? (
@@ -352,6 +345,7 @@ function NuevaComprobacionInner() {
                     )}
                   </td>
                   <td className="cell-field" data-label="Comentarios">
+                    {!it.duplicado && (
                     <div>
                       <input
                         className="input"
@@ -369,6 +363,7 @@ function NuevaComprobacionInner() {
                         </div>
                       )}
                     </div>
+                    )}
                   </td>
                   <td className="num cell-amount" data-label="Total"><MontoComprobante item={it} onChange={v => setItems(prev => prev.map((x, j) => j === i ? conMonto(x, v) : x))}/></td>
                   <td className="cell-actions">
