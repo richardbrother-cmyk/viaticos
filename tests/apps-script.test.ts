@@ -88,7 +88,9 @@ describe("servidor compilado dentro de un Apps Script simulado", () => {
       { solicitud_id: "REE-2026-0002", uuid: "U-2", emisor: "Caseta", total: 40, cuenta: "x", archivo_url: sub2.data.path } ] } }])
     const [zip, zip2] = g.api([{ fn: "zipComprobantes", args: { solicitudId: "REE-2026-0002" } }, { fn: "zipComprobantes", args: { solicitudId: "REE-2026-0002" } }])
     expect(zip.data).toMatchObject({ nombre: "comprobantes_REE-2026-0002.zip", archivos: 2 })
-    expect(zip.data.url).toMatch(/^https:\/\/drive\.google\.com\/uc\?export=download&id=f\d+$/)
+    expect(zip.data.url).toMatch(/^https:\/\/drive\.google\.com\/file\/d\/f\d+\/view$/)
+    // el ZIP viaja en la respuesta: la descarga no depende de la sesión de Drive del navegador
+    expect(Buffer.from(zip.data.datos, "base64").toString()).toBe("ZIP:comprobantes_REE-2026-0002.zip")
     const zips: any[] = Object.values(g.estado.archivos).filter((f: any) => f.blob.esZip)
     expect(zips.map(z => [z.carpeta, z.papelera])).toEqual([["carpeta-1/descargas", true], ["carpeta-1/descargas", false]]) // el anterior va a la papelera
     expect(zips[1].blob.contenido.map((x: any) => [x.nombre, x.bytes.toString()])).toEqual([["01_Taxis_Unidos_factura.xml", "<x/>"], ["02_Caseta_ticket.pdf", "PDF"]])

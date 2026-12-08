@@ -170,7 +170,7 @@ function zipComprobantes(c: Ctx, a: { solicitudId: string }) {
   const previos = registro.map((f, i) => (f.ruta === `descargas/${nombre}` ? i : -1)).filter(i => i >= 0)
   if (previos.length) c.store.remove("archivos", previos)
   c.store.insert("archivos", [{ id: zip.ref, ruta: `descargas/${nombre}`, nombre, usuario_id: c.realId, created_at: c.p.now().toISOString() }])
-  return { url: zip.url, nombre, archivos: lista.length }
+  return { url: zip.url, nombre, archivos: lista.length, datos: zip.datos }
 }
 
 // ── Captura de pólizas en SAP ────────────────────────────────────────────────

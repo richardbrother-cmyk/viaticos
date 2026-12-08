@@ -36,6 +36,6 @@ export interface Platform {
    * Junta varios archivos guardados en un solo ZIP y devuelve su referencia y la dirección
    * para descargarlo. Sustituye al ZIP anterior con el mismo nombre.
    */
-  zipFiles(archivos: { ref: string; nombre: string }[], nombreZip: string, email: string): { ref: string; url: string }
+  zipFiles(archivos: { ref: string; nombre: string }[], nombreZip: string, email: string): { ref: string; url: string; /** el ZIP en base64, cuando cabe en la respuesta */ datos?: string }
   log(...a: any[]): void
 }

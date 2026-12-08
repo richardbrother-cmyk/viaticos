@@ -25,7 +25,7 @@ export const importarSaldos = (filas: Record<string, string>[], aplicar: boolean
 
 /** Junta en un ZIP todos los archivos de una solicitud y devuelve la dirección para descargarlo. */
 export const zipComprobantes = (solicitudId: string) =>
-  llamar<{ url: string; nombre: string; archivos: number }>("zipComprobantes", { solicitudId }, true)
+  llamar<{ url: string; nombre: string; archivos: number; datos?: string }>("zipComprobantes", { solicitudId }, true)
 
 /** Marca (o desmarca) la póliza de una solicitud como capturada en SAP, con su número de documento. */
 export const marcarPoliza = (solicitudId: string, capturada: boolean, documento = "") =>

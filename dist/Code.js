@@ -1380,7 +1380,7 @@ Abrir en la app: ${enlace}`,
     const previos = registro.map((f, i) => f.ruta === `descargas/${nombre}` ? i : -1).filter((i) => i >= 0);
     if (previos.length) c.store.remove("archivos", previos);
     c.store.insert("archivos", [{ id: zip.ref, ruta: `descargas/${nombre}`, nombre, usuario_id: c.realId, created_at: c.p.now().toISOString() }]);
-    return { url: zip.url, nombre, archivos: lista.length };
+    return { url: zip.url, nombre, archivos: lista.length, datos: zip.datos };
   }
   function marcarPoliza(c, a) {
     exigir(c);
@@ -1759,7 +1759,10 @@ Enviado por ${c.yo.nombre}.`,
         const destino = it.hasNext() ? it.next() : raiz.createFolder("descargas");
         const viejos = destino.getFilesByName(nombreZip);
         while (viejos.hasNext()) viejos.next().setTrashed(true);
-        const zip = destino.createFile(Utilities.zip(blobs, nombreZip));
+        const comprimido = Utilities.zip(blobs, nombreZip);
+        const zip = destino.createFile(comprimido);
+        const bytes = comprimido.getBytes();
+        const datos = bytes.length <= 20 * 1024 * 1024 ? Utilities.base64Encode(bytes) : void 0;
         if (props().getProperty("ARCHIVOS_COMPARTIR") !== "privado") {
           try {
             zip.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
@@ -1770,7 +1773,7 @@ Enviado por ${c.yo.nombre}.`,
           if (zip.getSharingAccess() === DriveApp.Access.PRIVATE && email && zip.getOwner().getEmail() !== email) zip.addViewer(email);
         } catch (e) {
         }
-        return { ref: "drive:" + zip.getId(), url: `https://drive.google.com/uc?export=download&id=${zip.getId()}` };
+        return { ref: "drive:" + zip.getId(), url: `https://drive.google.com/file/d/${zip.getId()}/view`, datos };
       },
       removeFile: (ref) => {
         if (ref.startsWith("drive:")) try {

@@ -46,8 +46,8 @@ export function crearGas(codigo: string, email = "admin@empresa.com"): GasFalso 
     SpreadsheetApp: { openById: () => libro, getActiveSpreadsheet: () => null, create: () => libro, flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => estado.props[k] ?? null, setProperty: (k: string, v: string) => { estado.props[k] = v } }) },
     Session: { getActiveUser: () => ({ getEmail: () => estado.email }), getEffectiveUser: () => ({ getEmail: () => "admin@empresa.com" }) },
-    Utilities: { getUuid: () => "uuid-" + ++n, base64Decode: (s: string) => Buffer.from(s, "base64"), newBlob: (bytes: any, mime: string, nombre: string) => ({ bytes, mime, nombre }),
-      zip: (blobs: any[], nombre: string) => ({ esZip: true, nombre, contenido: blobs.map(b => ({ nombre: b.nombre, bytes: b.bytes })) }) },
+    Utilities: { getUuid: () => "uuid-" + ++n, base64Decode: (s: string) => Buffer.from(s, "base64"), base64Encode: (b: any) => Buffer.from(b).toString("base64"), newBlob: (bytes: any, mime: string, nombre: string) => ({ bytes, mime, nombre }),
+      zip: (blobs: any[], nombre: string) => ({ esZip: true, nombre, contenido: blobs.map(b => ({ nombre: b.nombre, bytes: b.bytes })), getBytes: () => Buffer.from("ZIP:" + nombre) }) },
     ScriptApp: {
       getService: () => ({ getUrl: () => "https://script.google.com/a/macros/empresa.com/s/ABC/exec" }),
       getProjectTriggers: () => estado.disparadores.map((d: any) => ({ getHandlerFunction: () => d.fn, _d: d })),

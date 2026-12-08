@@ -108,7 +108,12 @@ export default function DetallePage() {
 
   const archivos = (s.cfdi || []).filter((c: any) => c.archivo_url || c.archivo_pdf_url)
   // En la vista previa va primero el PDF de la factura (lo que se lee) y luego su XML
+  // Cada factura puede aportar dos archivos al visor: se guarda dónde empieza cada una y de cuál es cada archivo
+  const inicioVisor: Record<string, number> = {}, duenoVisor: string[] = []
   const paraVisor: ArchivoVisor[] = archivos.flatMap((c: any) => {
+    inicioVisor[c.id] = duenoVisor.length
+    if (c.archivo_pdf_url) duenoVisor.push(c.id)
+    if (c.archivo_url) duenoVisor.push(c.id)
     const detalle = [fmtMXN(parseFloat(c.total) || 0), c.nombre_cuenta || c.cuenta, c.sat_estado].filter(Boolean).join(" · ")
     const titulo = c.emisor || "Comprobante"
     return [
@@ -198,7 +203,7 @@ export default function DetallePage() {
             {archivos.length > 0 && (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button type="button" className="btn sm" onClick={() => setPrevia(0)}><Search size={14} strokeWidth={2}/> Vista previa</button>
-                {archivos.length > 1 && <ZipComprobantes solicitudId={id}/>}
+                {paraVisor.length > 1 && <ZipComprobantes solicitudId={id}/>}
               </div>
             )}
           </div>
@@ -216,9 +221,9 @@ export default function DetallePage() {
             </thead>
             <tbody>
               {s.cfdi.map((cf: any) => (
-                <tr key={cf.id} className={previa !== null && archivos[previa]?.id === cf.id ? "fila-activa" : undefined}
+                <tr key={cf.id} className={previa !== null && duenoVisor[previa] === cf.id ? "fila-activa" : undefined}
                   style={cf.archivo_url ? { cursor: "pointer" } : undefined} title={cf.archivo_url ? "Ver el archivo" : undefined}
-                  onClick={cf.archivo_url ? () => setPrevia(archivos.findIndex((a: any) => a.id === cf.id)) : undefined}>
+                  onClick={cf.archivo_url ? () => setPrevia(inicioVisor[cf.id] ?? 0) : undefined}>
                   <td className="cell-title">
                     <div>{cf.emisor || "—"}</div>
                     {cf.uuid && <div className="uuid" style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 2 }} title={cf.uuid}>{cf.uuid.slice(0, 20)}…</div>}
@@ -251,7 +256,7 @@ export default function DetallePage() {
                   <td className="cell-actions">
                     {cf.archivo_url && (
                       <button type="button" className="btn sm ghost" title="Vista previa" aria-label={`Vista previa de ${cf.emisor || "comprobante"}`}
-                        onClick={e => { e.stopPropagation(); setPrevia(archivos.findIndex((a: any) => a.id === cf.id)) }}>
+                        onClick={e => { e.stopPropagation(); setPrevia(inicioVisor[cf.id] ?? 0) }}>
                         <Search size={14} strokeWidth={2}/>
                       </button>
                     )}

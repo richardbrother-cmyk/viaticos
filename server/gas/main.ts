@@ -78,12 +78,17 @@ function plataforma(): Platform {
       // Un solo ZIP por solicitud: el anterior con ese nombre se manda a la papelera
       const viejos = destino.getFilesByName(nombreZip)
       while (viejos.hasNext()) viejos.next().setTrashed(true)
-      const zip = destino.createFile(Utilities.zip(blobs, nombreZip))
+      const comprimido = Utilities.zip(blobs, nombreZip)
+      const zip = destino.createFile(comprimido)
+      // El ZIP viaja en la propia respuesta para que la descarga no dependa de la sesión de Drive
+      // del navegador (con varias cuentas de Google abiertas, el enlace de Drive responde 403).
+      const bytes = comprimido.getBytes()
+      const datos = bytes.length <= 20 * 1024 * 1024 ? Utilities.base64Encode(bytes) : undefined
       if (props().getProperty("ARCHIVOS_COMPARTIR") !== "privado") {
         try { zip.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW) } catch (e) { /* cuenta sin dominio */ }
       }
       try { if (zip.getSharingAccess() === DriveApp.Access.PRIVATE && email && zip.getOwner().getEmail() !== email) zip.addViewer(email) } catch (e) { /* sin permiso para compartir */ }
-      return { ref: "drive:" + zip.getId(), url: `https://drive.google.com/uc?export=download&id=${zip.getId()}` }
+      return { ref: "drive:" + zip.getId(), url: `https://drive.google.com/file/d/${zip.getId()}/view`, datos }
     },
     removeFile: ref => { if (ref.startsWith("drive:")) try { DriveApp.getFileById(ref.slice(6)).setTrashed(true) } catch (e) { /* ya no existe */ } },
     log: (...a: any[]) => console.error(...a),
