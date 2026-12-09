@@ -7,6 +7,8 @@ import { avisarPendiente, quienAutoriza } from "@/lib/notify"
 import { useState, useEffect, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
+import { Comensales } from "@/components/ui/Comensales"
+import { FechasViaje, errorDeViaje, type Viaje } from "@/components/ui/FechasViaje"
 import { MotivoExcluido } from "@/components/ui/MotivoExcluido"
 import { PdfFactura } from "@/components/ui/PdfFactura"
 import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
@@ -50,7 +52,7 @@ function NuevaComprobacionInner() {
     sb.auth.getUser().then(({ data: { user } }) => {
       if (!user) return
       sb.from("solicitudes")
-        .select("id, concepto, monto, status, saldo_pendiente, fecha, tipo")
+        .select("id, concepto, monto, status, saldo_pendiente, fecha, tipo, fecha_salida, fecha_regreso")
         .eq("usuario_id", user.id)
         .eq("tipo", "anticipo")
         .in("status", ["liberado", "parcial"])
@@ -61,6 +63,7 @@ function NuevaComprobacionInner() {
             id: s.id, tipo: s.tipo as any, concepto: s.concepto, usuario: user.id,
             monto: parseFloat(s.monto) || 0, fecha: new Date(s.fecha), status: s.status as any,
             saldoPendiente: parseFloat(s.saldo_pendiente) || 0, cfdi: [],
+            salida: s.fecha_salida || "", regreso: s.fecha_regreso || "",
           }))
           setAnticipos(mapped)
           if (anticipoId) {
@@ -81,21 +84,30 @@ function NuevaComprobacionInner() {
   const [borradorId, setBorradorId] = useState<string | null>(null)
   const [guardado, setGuardado] = useState<"" | "guardando" | "ok" | "error">("")
   const [cargando, setCargando] = useState(false)
+  // Fechas del viaje: vienen del anticipo si las traía; se guardan con el borrador
+  const [viaje, setViaje] = useState<Viaje>({ salida: "", regreso: "" })
+  const viajeRef = useRef<Viaje>(viaje)
+  const cambiarViaje = (v: Viaje) => {
+    setViaje(v); viajeRef.current = v
+    if (idRef.current) createClient().from("solicitudes").update({ fecha_salida: v.salida || null, fecha_regreso: v.regreso || null }).eq("id", idRef.current).then(() => {})
+  }
   const idRef = useRef<string | null>(null)        // folio del borrador en el servidor
   const fotoRef = useRef("[]")                      // lo último que quedó guardado
   const filaRef = useRef<Promise<unknown>>(Promise.resolve())
   const relojRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const foto = (lista: CfdItem[]) => JSON.stringify(lista.map(i => [i.uuid, i.cuenta, i.total, i.archivoUrl, i.archivoPdfUrl || "", (i as any).observaciones || ""]))
+  const foto = (lista: CfdItem[]) => JSON.stringify(lista.map(i => [i.uuid, i.cuenta, i.total, i.archivoUrl, i.archivoPdfUrl || "", (i as any).observaciones || "", i.comensales || 0]))
 
   // Al elegir el anticipo se recupera su borrador, si lo hay
   useEffect(() => {
     if (relojRef.current) clearTimeout(relojRef.current)
     idRef.current = null; fotoRef.current = "[]"
     setBorradorId(null); setGuardado(""); setItems([])
+    const delAnticipo = { salida: (anticipoSel as any)?.salida || "", regreso: (anticipoSel as any)?.regreso || "" }
+    setViaje(delAnticipo); viajeRef.current = delAnticipo
     if (!anticipoSel) return
     let vigente = true
     setCargando(true)
-    createClient().from("solicitudes").select("id, comprobantes_cfdi(*)")
+    createClient().from("solicitudes").select("id, fecha_salida, fecha_regreso, comprobantes_cfdi(*)")
       .eq("tipo", "comprobacion").eq("status", "borrador").eq("anticipo_ref", anticipoSel.id).eq("usuario_id", anticipoSel.usuario)
       .limit(1)
       .then(({ data }) => {
@@ -108,8 +120,9 @@ function NuevaComprobacionInner() {
           subtotal: parseFloat(c.subtotal) || 0, iva: parseFloat(c.iva) || 0, total: parseFloat(c.total) || 0,
           cuenta: c.cuenta, confianza: c.confianza, archivoUrl: c.archivo_url, archivoPdfUrl: c.archivo_pdf_url || null,
           rfcEmisor: c.rfc_emisor, rfcReceptor: c.rfc_receptor, fechaEmision: c.fecha_emision || undefined,
-          duplicado: false, observaciones: c.observaciones || "",
+          duplicado: false, observaciones: c.observaciones || "", comensales: c.comensales || null,
         } as unknown as CfdItem))
+        if (b.fecha_salida || b.fecha_regreso) { const v = { salida: b.fecha_salida || "", regreso: b.fecha_regreso || "" }; setViaje(v); viajeRef.current = v }
         idRef.current = b.id; fotoRef.current = foto(lista)
         setBorradorId(b.id); setItems(lista); setGuardado("ok")
       })
@@ -134,6 +147,7 @@ function NuevaComprobacionInner() {
           id, tipo: "comprobacion", concepto: `Comprobación de ${anticipo.id}`, usuario_id: anticipo.usuario,
           monto, status: "borrador", anticipo_ref: anticipo.id, saldo_pendiente: 0,
           comprobantes: lista.length, fecha: new Date().toISOString(),
+          fecha_salida: viajeRef.current.salida || null, fecha_regreso: viajeRef.current.regreso || null,
         })
         if (error) return false
         idRef.current = id; setBorradorId(id)
@@ -148,7 +162,7 @@ function NuevaComprobacionInner() {
         subtotal: it.subtotal, iva: it.iva, total: it.total,
         cuenta: it.cuenta, confianza: it.confianza, archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null,
         rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
-        fecha_emision: (it as any).fechaEmision || null, observaciones: (it as any).observaciones || null,
+        fecha_emision: (it as any).fechaEmision || null, observaciones: (it as any).observaciones || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,
       })))
       if (error) return false
       fotoRef.current = f
@@ -186,8 +200,10 @@ function NuevaComprobacionInner() {
     if (total <= 0)                { showToast("⚠ El total es cero", false); return }
     const faltaPdf = pendientesDePdf(itemsValidos)
     if (faltaPdf) { showToast("⚠ " + faltaPdf, false); return }
-    const sinCom = itemsValidos.filter(it => isComidas(it.cuenta, catalogoGastos) && !(it as any).observaciones?.trim())
-    if (sinCom.length > 0) { showToast("⚠ Indica número y nombre de comensales en gastos de alimentos", false); return }
+    const malViaje = errorDeViaje(viaje)
+    if (malViaje) { showToast("⚠ " + malViaje, false); return }
+    const sinCom = itemsValidos.filter(it => isComidas(it.cuenta, catalogoGastos) && (!(it as any).observaciones?.trim() || !(Number(it.comensales) > 0)))
+    if (sinCom.length > 0) { showToast("⚠ En gastos de alimentos indica cuántos comensales fueron y sus nombres", false); return }
 
     setEnviando(true)
     const sb = createClient()
@@ -208,6 +224,7 @@ function NuevaComprobacionInner() {
       status: "solicitado", monto: e.aplicado,
       excedente_a_favor: e.aFavor, excedente_no_reconocido: e.noReconocido,
       comprobantes: itemsValidos.length, fecha: new Date().toISOString(),
+      fecha_salida: viaje.salida, fecha_regreso: viaje.regreso,
     }).eq("id", id).select("id")
     if (error || !enviada?.length) { showToast("⚠ Error: " + (error?.message || "no se pudo enviar"), false); setEnviando(false); return }
     idRef.current = null
@@ -300,6 +317,8 @@ function NuevaComprobacionInner() {
         </div>
       )}
 
+      {anticipoSel && <FechasViaje valor={viaje} onChange={cambiarViaje}/>}
+
       {/* Uploader */}
       <CompUploader solicitudId={anticipoSel?.id} propia={borradorId || undefined} catalogoGastos={catalogoGastos} onAdd={handleAdd} />
 
@@ -347,6 +366,7 @@ function NuevaComprobacionInner() {
                   <td className="cell-field" data-label="Comentarios">
                     {!it.duplicado && (
                     <div>
+                      {isComidas(it.cuenta, catalogoGastos) && <Comensales valor={it.comensales} onChange={n => setItems(prev => prev.map((x, j) => j === i ? { ...x, comensales: n } : x))}/>}
                       <input
                         className="input"
                         value={(it as any).observaciones || ""}

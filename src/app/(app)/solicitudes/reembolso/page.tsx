@@ -5,6 +5,8 @@ import { Toast } from "@/components/ui/Toast"
 import { useState, useRef, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
+import { Comensales } from "@/components/ui/Comensales"
+import { FechasViaje, errorDeViaje, type Viaje } from "@/components/ui/FechasViaje"
 import { MotivoExcluido } from "@/components/ui/MotivoExcluido"
 import { PdfFactura } from "@/components/ui/PdfFactura"
 import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
@@ -27,6 +29,7 @@ export default function NuevoReembolsoPage() {
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [concepto,  setConcepto]  = useState("")
+  const [viaje, setViaje] = useState<Viaje>({ salida: "", regreso: "" })
   const [items,     setItems]     = useState<ItemConObs[]>([])
   const [enviando,  setEnviando]  = useState(false)
   const [toast,     setToast]     = useState<{ msg: string; ok: boolean } | null>(null)
@@ -121,6 +124,8 @@ export default function NuevoReembolsoPage() {
 
   const handleEnviar = async () => {
     if (!concepto.trim())          { showToast("⚠ Agrega un concepto", false); return }
+    const malViaje = errorDeViaje(viaje)
+    if (malViaje)                  { showToast("⚠ " + malViaje, false); return }
     if (items.length === 0)        { showToast("⚠ Agrega al menos un comprobante", false); return }
     if (itemsValidos.length === 0) { showToast("⚠ Todos son duplicados", false); return }
     if (total <= 0)                { showToast("⚠ Total cero — no se puede enviar", false); return }
@@ -128,9 +133,9 @@ export default function NuevoReembolsoPage() {
     if (faltaPdf) { showToast("⚠ " + faltaPdf, false); return }
 
     // Validate comidas observaciones
-    const sinObs = itemsValidos.filter(it => isComidas(it.cuenta, catalogoGastos) && !it.observaciones?.trim())
+    const sinObs = itemsValidos.filter(it => isComidas(it.cuenta, catalogoGastos) && (!it.observaciones?.trim() || !(Number(it.comensales) > 0)))
     if (sinObs.length > 0) {
-      showToast("⚠ Indica número y nombre de comensales en los gastos de alimentos", false); return
+      showToast("⚠ En gastos de alimentos indica cuántos comensales fueron y sus nombres", false); return
     }
 
     setEnviando(true)
@@ -145,6 +150,7 @@ export default function NuevoReembolsoPage() {
       id, tipo: "reembolso", concepto, usuario_id: user.id, monto: total,
       status: "solicitado", saldo_pendiente: 0, comprobantes: itemsValidos.length,
       centro_id: perfil?.centro_id ?? null, fecha: new Date().toISOString(),
+      fecha_salida: viaje.salida, fecha_regreso: viaje.regreso,
     })
     if (error) { showToast("⚠ Error: " + error.message, false); setEnviando(false); return }
 
@@ -157,7 +163,7 @@ export default function NuevoReembolsoPage() {
         cuenta: it.cuenta, confianza: it.confianza,
         archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null,
         rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
-        observaciones: it.observaciones || null,
+        observaciones: it.observaciones || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,
             nombre_cuenta: catalogoGastos.find(g => g.cuenta === it.cuenta)?.nombre || null,
       })))
     }
@@ -199,6 +205,8 @@ export default function NuevoReembolsoPage() {
             placeholder="Ej: Gastos de viaje a Guadalajara, 28 de mayo" />
         </div>
       </div>
+
+      <FechasViaje valor={viaje} onChange={setViaje}/>
 
       {/* Comprobantes */}
       <div className="card form-section">
@@ -258,6 +266,7 @@ export default function NuevoReembolsoPage() {
                     <td className="cell-field" data-label="Comentarios">
                       {!it.duplicado && (
                         <div>
+                          {isComidas(it.cuenta, catalogoGastos) && <Comensales valor={it.comensales} onChange={n => setItems(prev => prev.map((x, j) => j === i ? { ...x, comensales: n } : x))}/>}
                           <input className="input"
                             value={it.observaciones || ""}
                             onChange={e => setItems(prev => prev.map((x,j) => j===i ? {...x, observaciones:e.target.value} : x))}

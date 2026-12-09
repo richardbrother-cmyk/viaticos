@@ -54,6 +54,7 @@ export default function SolicitarAnticipoPage() {
   const handleEnviar = async () => {
     if (!concepto.trim())  { showToast("⚠ Escribe un concepto"); return }
     if (totalDesg <= 0)    { showToast("⚠ Agrega al menos un concepto con monto"); return }
+    if (salida && regreso && regreso < salida) { showToast("⚠ La fecha de regreso no puede ser anterior a la de salida"); return }
 
     setEnviando(true)
     const sb = createClient()
@@ -68,6 +69,7 @@ export default function SolicitarAnticipoPage() {
       usuario_id: user.id, monto: totalDesg, status: "solicitado",
       saldo_pendiente: totalDesg, centro_id: perfil?.centro_id ?? null,
       fecha: new Date().toISOString(),
+      fecha_salida: salida || null, fecha_regreso: regreso || salida || null,
     })
 
     if (error) { showToast("⚠ Error al guardar: " + error.message); setEnviando(false); return }

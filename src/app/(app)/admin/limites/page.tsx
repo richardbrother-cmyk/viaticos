@@ -33,7 +33,7 @@ export default function LimitesPage() {
   }
   useEffect(()=>{ load() },[])
 
-  const openNuevo = () => setEditing({ nombre:"", cuenta:null, limite_monto:null, limite_diario:null, aplica_rol:null, activo:true })
+  const openNuevo = () => setEditing({ nombre:"", cuenta:null, limite_monto:null, limite_diario:null, aplica_rol:null, por_persona:false, activo:true })
 
   const guardar = async () => {
     if (!editing) return
@@ -46,6 +46,7 @@ export default function LimitesPage() {
       limite_monto: editing.limite_monto ? parseFloat(editing.limite_monto) : null,
       limite_diario: editing.limite_diario ? parseFloat(editing.limite_diario) : null,
       aplica_rol: editing.aplica_rol||null,
+      por_persona: editing.por_persona === true,
       activo: editing.activo ?? true,
     }
     const { error } = editing.id
@@ -109,6 +110,10 @@ export default function LimitesPage() {
               <Field label="Límite diario ($)">
                 <input className="input mono" type="number" min="0" value={editing.limite_diario||""} onChange={e=>setEditing({...editing,limite_diario:e.target.value})} placeholder="Sin límite"/>
               </Field>
+              <label style={{gridColumn:"1 / -1",display:"flex",gap:8,alignItems:"flex-start",fontSize:13,color:"var(--text-2)",cursor:"pointer"}}>
+                <input type="checkbox" checked={editing.por_persona===true} onChange={e=>setEditing({...editing,por_persona:e.target.checked})} style={{marginTop:3}}/>
+                <span>El límite es por persona. En consumo de alimentos se multiplica por los comensales de cada factura: con $500 por persona, una comida de 3 comensales puede llegar a $1,500.</span>
+              </label>
             </div>
           </div>
         )}
@@ -126,7 +131,7 @@ export default function LimitesPage() {
                   <td className="cell-sub" style={{fontSize:11,color:"var(--text-3)"}}>{c?`${c.cuenta} · ${c.nombre}`:"Todas"}</td>
                   <td data-label="Rol"><span style={{fontSize:11,padding:"2px 8px",borderRadius:10,background:"var(--surface-2)"}}>{l.aplica_rol||"Todos"}</span></td>
                   <td className="num cell-amount" data-label="Por solicitud">{l.limite_monto?fmtMXN(l.limite_monto):"—"}</td>
-                  <td className="num" data-label="Diario">{l.limite_diario?fmtMXN(l.limite_diario):"—"}</td>
+                  <td className="num" data-label="Diario">{l.limite_diario?fmtMXN(l.limite_diario):"—"}{l.por_persona && (l.limite_diario||l.limite_monto) ? <div style={{fontSize:10,color:"var(--text-3)"}}>por persona</div> : null}</td>
                   <td data-label="Estado"><span style={{fontSize:11,padding:"2px 8px",borderRadius:10,fontWeight:600,
                     background:l.activo?"var(--success-soft)":"var(--surface-2)",
                     color:l.activo?"var(--success)":"var(--text-3)"}}>{l.activo?"Activo":"Inactivo"}</span></td>

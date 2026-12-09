@@ -77,7 +77,7 @@ var App = (() => {
     },
     limites_gasto: {
       pk: "id",
-      cols: { id: "s", nombre: "s", cuenta: "s", limite_monto: "n", limite_diario: "n", aplica_rol: "s", activo: "b", created_at: "s" },
+      cols: { id: "s", nombre: "s", cuenta: "s", limite_monto: "n", limite_diario: "n", aplica_rol: "s", por_persona: "b", activo: "b", created_at: "s" },
       defaults: { id: "uuid", activo: true, created_at: "now" }
     },
     ajustes: {
@@ -112,6 +112,8 @@ var App = (() => {
         excedente_de: "s",
         alerta_1_at: "s",
         alerta_2_at: "s",
+        fecha_salida: "s",
+        fecha_regreso: "s",
         fecha: "s",
         created_at: "s"
       },
@@ -144,6 +146,7 @@ var App = (() => {
         sat_estado: "s",
         sat_validado_at: "s",
         observaciones: "s",
+        comensales: "n",
         fecha_emision: "s",
         created_at: "s"
       },
@@ -1605,6 +1608,7 @@ Enviado por ${c.yo.nombre}.`,
       const esperadas = Object.keys(SCHEMA[tabla]?.cols || {});
       if (!hoja) {
         hoja = this.libro.insertSheet(tabla);
+        if (hoja.getMaxColumns() < esperadas.length) hoja.insertColumnsAfter(hoja.getMaxColumns(), esperadas.length - hoja.getMaxColumns());
         if (hoja.getMaxColumns() > esperadas.length + 2) hoja.deleteColumns(esperadas.length + 3, hoja.getMaxColumns() - esperadas.length - 2);
         hoja.getRange(1, 1, hoja.getMaxRows(), hoja.getMaxColumns()).setNumberFormat("@");
         hoja.getRange(1, 1, 1, esperadas.length).setValues([esperadas]).setFontWeight("bold");

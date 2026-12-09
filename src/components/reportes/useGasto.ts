@@ -20,7 +20,7 @@ export function useGasto(): DatosGasto {
     const sb = createClient()
     Promise.all([
       sb.from("solicitudes").select("id,tipo,status,fecha,usuario_id,notas").in("status", ["liberado", "comprobado"]),
-      sb.from("comprobantes_cfdi").select("solicitud_id,cuenta,nombre_cuenta,total,uuid,emisor,sat_estado,archivo_url"),
+      sb.from("comprobantes_cfdi").select("solicitud_id,cuenta,nombre_cuenta,total,uuid,emisor,sat_estado,archivo_url,comensales"),
       sb.from("usuarios").select("id,nombre,numero_empleado,rol,division,centro_id"),
       sb.from("centros").select("id,nombre"),
       sb.from("divisiones").select("codigo,nombre"),
@@ -36,7 +36,7 @@ export function useGasto(): DatosGasto {
         return {
           solicitudId: x.solicitud_id, usuarioId: sol.usuario_id, fecha: sol.fecha, division: usr?.division || "", centro: usr?.centro || "",
           cuenta: x.cuenta || "", nombreCuenta: cuentas[x.cuenta] || x.nombre_cuenta || "", total: parseFloat(x.total) || 0,
-          uuid: x.uuid || "", emisor: x.emisor || "", satEstado: x.sat_estado || null, conArchivo: !!x.archivo_url,
+          uuid: x.uuid || "", emisor: x.emisor || "", satEstado: x.sat_estado || null, conArchivo: !!x.archivo_url, comensales: x.comensales ? Number(x.comensales) : null,
         }
       })
       const centros: Record<string, string> = {}; (ce.data || []).forEach((x: any) => { centros[x.id] = x.nombre })

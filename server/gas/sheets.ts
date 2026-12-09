@@ -19,6 +19,8 @@ export class SheetsStore implements Store {
     const esperadas = Object.keys(SCHEMA[tabla]?.cols || {})
     if (!hoja) {
       hoja = this.libro.insertSheet(tabla)
+      // Una hoja nueva trae 26 columnas: si la tabla tiene más, se agregan antes de escribir los encabezados
+      if (hoja.getMaxColumns() < esperadas.length) hoja.insertColumnsAfter(hoja.getMaxColumns(), esperadas.length - hoja.getMaxColumns())
       if (hoja.getMaxColumns() > esperadas.length + 2) hoja.deleteColumns(esperadas.length + 3, hoja.getMaxColumns() - esperadas.length - 2)
       hoja.getRange(1, 1, hoja.getMaxRows(), hoja.getMaxColumns()).setNumberFormat("@")
       hoja.getRange(1, 1, 1, esperadas.length).setValues([esperadas]).setFontWeight("bold")

@@ -8,6 +8,7 @@ import { registrarPaso } from "@/lib/notify"
 import { sesion } from "@/lib/sesion"
 import { recalcularAnticipo, generarReembolsoExcedente } from "@/lib/anticipos"
 import { adminCubre, adminsPara, divisionesDe } from "../../../../../server/core/negocio"
+import { ResumenGasto, useResumenes } from "@/components/ui/ResumenGasto"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { CheckCircle2, Check, RefreshCw, Inbox, Banknote, Clock } from "lucide-react"
 import { StatCards } from "@/components/ui/StatCards"
@@ -123,6 +124,7 @@ export default function AdminValidarPage() {
   const otras = solicitudes.filter(s => usuarios[s.usuario]?.gerente_id !== userId)
   const grupos = [{ titulo: "Personas a tu cargo", items: mias }, { titulo: alcance.length > 0 ? "Resto de tus divisiones" : "Demás solicitudes", items: otras }].filter(g => g.items.length > 0)
 
+  const resumenes = useResumenes(solicitudes.map(s => s.id))
   const totalPendiente = solicitudes.reduce((a,s)=>a+s.monto,0)
   const diasPromedio = solicitudes.length>0
     ? Math.round(solicitudes.reduce((a,s)=>a+(Date.now()-s.fecha.getTime())/86400000,0)/solicitudes.length) : 0
@@ -211,6 +213,7 @@ export default function AdminValidarPage() {
                       {s.concepto}
                     </div>
                     <div style={{fontSize:11,color:"var(--text-3)",marginTop:2}}>{fmtFecha(s.fecha)}</div>
+                    <ResumenGasto compacto rol={u?.rol || "usuario"} datos={resumenes[s.id]}/>
                   </div>
                   <div className="aprob-lado" style={{textAlign:"right",flexShrink:0}}>
                     <div className="aprob-monto" style={{fontSize:18,fontWeight:700,marginBottom:8}}>{fmtMXN(s.monto)}</div>

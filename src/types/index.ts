@@ -56,6 +56,8 @@ export interface CfdItem {
   rfcEmisor?: string | null
   rfcReceptor?: string | null
   satEstado?: string | null
+  /** Personas que comieron con esta factura (solo en consumo de alimentos) */
+  comensales?: number | null
   duplicado?: boolean
   motivoDup?: string
   ocrLeido?: boolean

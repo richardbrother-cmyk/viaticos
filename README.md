@@ -200,3 +200,11 @@ Una vez al día el sistema revisa los anticipos ya pagados que siguen con saldo 
 ## Borrador de comprobación
 
 Al subir comprobantes en **Nueva comprobación** el avance se guarda solo como borrador (uno por anticipo). La persona puede cerrar la pantalla, volver otro día desde **Mis solicitudes → Continuar**, agregar más facturas y enviarlo a autorización cuando esté completo. Mientras es borrador nadie más lo ve, no descuenta saldo del anticipo, no avisa a quien autoriza y no cuenta como comprobación en proceso (el anticipo sigue bloqueando uno nuevo y los recordatorios siguen llegando). Se puede descartar en cualquier momento.
+
+## Comensales, fechas de viaje y resumen para quien autoriza
+
+- En consumo de alimentos cada factura pide el **número de comensales** (columna `comensales` de `comprobantes_cfdi`), además de sus nombres.
+- Un límite de gasto puede marcarse **por persona** (columna `por_persona` de `limites_gasto`): se compara contra lo gastado entre los comensales de cada factura. El límite diario se revisa por fecha de factura.
+- Comprobaciones y reembolsos piden las **fechas del viaje** (`fecha_salida`, `fecha_regreso` en `solicitudes`); el anticipo las guarda si se capturan y la comprobación las hereda.
+- En "Por aprobar", "Validar (Admin)" y el detalle de la solicitud aparece un **resumen del gasto**: días de viaje, importe por concepto (sin número de cuenta) y aviso si rebasa un límite. Las solicitudes anteriores, sin fechas, estiman los días con la primera y la última factura.
+- Los límites avisan, no bloquean: quien autoriza decide.

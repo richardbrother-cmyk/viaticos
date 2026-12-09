@@ -14,6 +14,7 @@ import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
 import { useCatalogos } from "@/hooks/useCatalogos"
+import { Comensales } from "@/components/ui/Comensales"
 import { isComidas } from "@/lib/cuentaComidas"
 import { avisarPendiente, quienAutoriza } from "@/lib/notify"
 import type { CfdItem } from "@/types"
@@ -48,7 +49,7 @@ export default function CorregirComprobacionPage() {
           cuenta: c.cuenta, confianza: c.confianza,
           archivoUrl: c.archivo_url, archivoPdfUrl: c.archivo_pdf_url || null, rfcEmisor: c.rfc_emisor,
           rfcReceptor: c.rfc_receptor, duplicado: false,
-          observaciones: c.observaciones || "",
+          observaciones: c.observaciones || "", comensales: c.comensales || null,
         } as ItemConObs)))
       })
   }, [id, router])
@@ -72,8 +73,8 @@ export default function CorregirComprobacionPage() {
     const sinArchivo = validos.filter(it => !it.archivoUrl)
     if (sinArchivo.length) { showToast(`⚠ ${sinArchivo.length === 1 ? "Un comprobante no tiene" : `${sinArchivo.length} comprobantes no tienen`} archivo: adjúntalo o quítalo de la lista`, false); return }
 
-    const sinObs = validos.filter(it => isComidas(it.cuenta, catalogoGastos) && !it.observaciones?.trim())
-    if (sinObs.length) { showToast("⚠ Indica comensales en los gastos de alimentos", false); return }
+    const sinObs = validos.filter(it => isComidas(it.cuenta, catalogoGastos) && (!it.observaciones?.trim() || !(Number(it.comensales) > 0)))
+    if (sinObs.length) { showToast("⚠ En gastos de alimentos indica cuántos comensales fueron y sus nombres", false); return }
 
     setEnviando(true)
     const sb = createClient()
@@ -91,7 +92,7 @@ export default function CorregirComprobacionPage() {
       subtotal: it.subtotal, iva: it.iva, total: it.total,
       cuenta: it.cuenta, confianza: it.confianza,
       archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null, rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
-      observaciones: it.observaciones || null,
+      observaciones: it.observaciones || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,
     })))
 
     // Reset to solicitado
@@ -190,6 +191,7 @@ export default function CorregirComprobacionPage() {
                   </select>
                 </td>
                 <td className="cell-field" data-label="Comentarios">
+                  {isComidas(it.cuenta, catalogoGastos) && <Comensales valor={it.comensales} onChange={n => setItems(prev => prev.map((x, j) => j === i ? { ...x, comensales: n } : x))}/>}
                   <input className="input"
                     value={it.observaciones||""}
                     onChange={e=>setItems(prev=>prev.map((x,j)=>j===i?{...x,observaciones:e.target.value}:x))}

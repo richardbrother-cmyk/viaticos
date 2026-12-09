@@ -12,6 +12,7 @@ import { Timeline } from "@/components/ui/Timeline"
 import { SkeletonPage } from "@/components/ui/Skeleton"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { useUsuario } from "@/lib/UsuarioContext"
+import { ResumenGasto, lineasDe, useResumenes } from "@/components/ui/ResumenGasto"
 import { ZipComprobantes } from "@/components/ui/ZipComprobantes"
 import { VisorArchivos, type ArchivoVisor } from "@/components/ui/VisorArchivos"
 import { useCatalogos } from "@/hooks/useCatalogos"
@@ -189,6 +190,10 @@ export default function DetallePage() {
         )}
       </div>
 
+      {["comprobacion", "reembolso"].includes(s.tipo) && (
+        <ResumenGasto rol={perfil?.rol || "usuario"} datos={{ lineas: lineasDe(s.cfdi), salida: s.fecha_salida || null, regreso: s.fecha_regreso || null }}/>
+      )}
+
       {/* Comprobantes */}
       {s.cfdi && s.cfdi.length > 0 && (
         <div className="card" style={{ padding: 0, overflow: "hidden" }}>
@@ -245,6 +250,7 @@ export default function DetallePage() {
                     )}
                   </td>
                   <td data-label="Comentarios" style={{ fontSize: 12.5, color: cf.observaciones ? "var(--text-2)" : "var(--text-3)", maxWidth: 200 }}>
+                    {cf.comensales ? <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>{cf.comensales} {Number(cf.comensales) === 1 ? "comensal" : "comensales"}</div> : null}
                     {cf.observaciones || <span className="muted">—</span>}
                   </td>
                   <td className="num cell-amount" data-label="Total">{fmtMXN(parseFloat(cf.total))}</td>

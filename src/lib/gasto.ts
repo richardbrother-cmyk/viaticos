@@ -6,6 +6,8 @@ export interface LineaGasto {
   division: string; centro: string; cuenta: string; nombreCuenta: string
   total: number; uuid: string; emisor: string
   satEstado: string | null; conArchivo: boolean
+  /** Personas que comieron con ese comprobante (alimentos) */
+  comensales?: number | null
 }
 
 /** Solo cuenta como gasto lo que ya se pagó o aplicó; lo que sigue en revisión puede cambiar. */
@@ -36,7 +38,7 @@ export function comparar(actual: LineaGasto[], anterior: LineaGasto[], dim: Dime
 }
 
 // ── Límites de gasto ─────────────────────────────────────────────────────────
-export interface Limite { id: string; nombre: string; cuenta: string | null; limite_monto: number | null; limite_diario: number | null; aplica_rol: string | null; activo?: boolean }
+export interface Limite { id: string; nombre: string; cuenta: string | null; limite_monto: number | null; limite_diario: number | null; aplica_rol: string | null; por_persona?: boolean | null; activo?: boolean }
 export interface Exceso {
   limite: string; tipo: "Por solicitud" | "Por día"; usuarioId: string; cuenta: string
   /** Folio de la solicitud, o la fecha cuando el límite es diario */
@@ -50,7 +52,7 @@ export function excesos(lineas: LineaGasto[], limites: Limite[], rolDe: (usuario
     const aplica = lineas.filter(l => (!lim.cuenta || l.cuenta === lim.cuenta) && (!lim.aplica_rol || rolDe(l.usuarioId) === lim.aplica_rol))
     const agrupar = (clave: (l: LineaGasto) => string) => {
       const m: Record<string, { total: number; l: LineaGasto }> = {}
-      aplica.forEach(l => { const x = (m[clave(l)] ||= { total: 0, l }); x.total += l.total })
+      aplica.forEach(l => { const x = (m[clave(l)] ||= { total: 0, l }); x.total += lim.por_persona ? l.total / Math.max(1, Math.floor(Number(l.comensales) || 1)) : l.total })
       return Object.values(m)
     }
     const cuenta = lim.cuenta || "Todas las cuentas"
