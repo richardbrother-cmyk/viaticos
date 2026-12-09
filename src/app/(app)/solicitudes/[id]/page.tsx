@@ -7,7 +7,9 @@ import { fmtMXN, fmtFecha } from "@/lib/format"
 import { StatusBadge, TipoBadge } from "@/components/ui/StatusBadge"
 import { Stepper } from "@/components/ui/Stepper"
 import Link from "next/link"
-import { Search, ArrowLeft, Landmark, XCircle, Download, Paperclip, CheckCircle2, ShieldCheck, Banknote, Pencil, SearchX, Hand, Copy } from "lucide-react"
+import { Search, ArrowLeft, Landmark, XCircle, Download, Paperclip, CheckCircle2, ShieldCheck, Banknote, Pencil, SearchX, Hand, Copy, RotateCcw } from "lucide-react"
+import { recalcularAnticipo } from "@/lib/anticipos"
+import { registrarPaso } from "@/lib/notify"
 import { Timeline } from "@/components/ui/Timeline"
 import { SkeletonPage } from "@/components/ui/Skeleton"
 import { EmptyState } from "@/components/ui/EmptyState"
@@ -24,6 +26,8 @@ export default function DetallePage() {
   const { id } = useParams<{ id: string }>()
   const yo = useUsuario()
   const [datos, setDatos] = useState<Datos | null | "no-existe">(null)
+  const [reabriendo, setReabriendo] = useState(false)
+  const [avisoReabrir, setAvisoReabrir] = useState("")
   /** Índice del archivo abierto en la vista previa, o null si está cerrada */
   const [previa, setPrevia] = useState<number | null>(null)
   const { catalogoGastos } = useCatalogos()
@@ -106,6 +110,20 @@ export default function DetallePage() {
   if (s.status === "devuelto" && esMia)
     acciones.push({ href: `/solicitudes/${s.id}/corregir`, label: "Corregir y reenviar", icon: Pencil, primary: true })
 
+
+  // Un rechazo definitivo se puede deshacer: vuelve al solicitante para que corrija y reenvíe
+  const puedeReabrir = s.status === "rechazado" && s.tipo !== "anticipo" && !String(s.concepto || "").includes("[CIERRE]") && ["admin", "demo", "gerente"].includes(rol)
+  const reabrir = async () => {
+    setReabriendo(true)
+    const { data, error } = await createClient().from("solicitudes").update({ status: "devuelto" }).eq("id", s.id).select("id")
+    if (error || !data?.length) { setReabriendo(false); setAvisoReabrir("No se pudo reabrir: esta solicitud no está a tu cargo"); return }
+    if (s.tipo === "comprobacion" && s.anticipo_ref) await recalcularAnticipo(s.anticipo_ref)
+    await registrarPaso(s.id, "devuelto", "Reabierta para corrección", [
+      { ids: [s.usuario_id], tipo: "rechazo", ruta: `/solicitudes/${s.id}`, titulo: "Tu solicitud se reabrió para corrección",
+        cuerpo: `Tu ${s.tipo} de ${fmtMXN(parseFloat(s.monto) || 0)} ya se puede corregir y reenviar.` },
+    ])
+    location.reload()
+  }
 
   const archivos = (s.cfdi || []).filter((c: any) => c.archivo_url || c.archivo_pdf_url)
   // En la vista previa va primero el PDF de la factura (lo que se lee) y luego su XML
@@ -291,6 +309,14 @@ export default function DetallePage() {
       )}
 
       {/* Acciones del rol: fijas abajo en móvil */}
+      {puedeReabrir && (
+        <div className="form-actions">
+          {avisoReabrir && <span style={{ fontSize: 13, color: "var(--danger)" }}>{avisoReabrir}</span>}
+          <button className="btn warn" onClick={reabrir} disabled={reabriendo}>
+            <RotateCcw size={15} strokeWidth={2}/> {reabriendo ? "Reabriendo…" : "Reabrir para corrección"}
+          </button>
+        </div>
+      )}
       {acciones.length > 0 && (
         <div className="form-actions">
           {acciones.map(a => {

@@ -110,6 +110,14 @@ describe("reglas de acceso (equivalentes al RLS original)", () => {
     como("usuario") // sí puede corregir y reenviar lo suyo
     expect(q({ table: "solicitudes", op: "update", values: { status: "solicitado", motivo_rechazo: null }, filters: [eq("id", "REE-2026-1008")], returning: true }).data[0].status).toBe("solicitado")
   })
+  it("un rechazo definitivo se puede reabrir: vuelve a corrección y su dueño ya puede editar los comprobantes", () => {
+    const tocar = () => q({ table: "comprobantes_cfdi", op: "update", values: { observaciones: "corregido" }, filters: [eq("solicitud_id", "REE-2026-1008")], returning: true })
+    expect(tocar().data || []).toEqual([]) // rechazada: cerrada para su dueño
+    como("admin")
+    expect(q({ table: "solicitudes", op: "update", values: { status: "devuelto" }, filters: [eq("id", "REE-2026-1008")], returning: true }).data[0].status).toBe("devuelto")
+    como("usuario")
+    expect(tocar().data[0].observaciones).toBe("corregido")
+  })
   it("catálogos: escribe administración, borra solo admin; demo no asciende a nadie", () => {
     const nueva = { cuenta: "999", nombre: "Prueba", grupo: "X" }
     expect(q({ table: "cuentas_contables", op: "insert", values: nueva }).error).toBeTruthy()

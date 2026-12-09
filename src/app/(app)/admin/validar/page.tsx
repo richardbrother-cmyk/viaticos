@@ -10,7 +10,7 @@ import { recalcularAnticipo, generarReembolsoExcedente } from "@/lib/anticipos"
 import { adminCubre, adminsPara, divisionesDe } from "../../../../../server/core/negocio"
 import { ResumenGasto, useResumenes } from "@/components/ui/ResumenGasto"
 import { EmptyState } from "@/components/ui/EmptyState"
-import { CheckCircle2, Check, RefreshCw, Inbox, Banknote, Clock } from "lucide-react"
+import { CheckCircle2, Check, RefreshCw, Inbox, Banknote, Clock, RotateCcw } from "lucide-react"
 import { StatCards } from "@/components/ui/StatCards"
 import { Dialog } from "@/components/ui/Dialog"
 import type { Solicitud } from "@/types"
@@ -109,10 +109,10 @@ export default function AdminValidarPage() {
     // Una comprobación rechazada deja de contar: el anticipo recupera ese saldo
     if (newStatus === "rechazado" && esComp && s.anticipoRef) await recalcularAnticipo(s.anticipoRef)
 
-    const registro = registrarPaso(id, esComp ? "devuelto" : "rechazado", `${esComp?"Devuelto para corrección":"Rechazado"} por admin: ${texto}`, [
+    const registro = registrarPaso(id, devolver ? "devuelto" : "rechazado", `${devolver?"Devuelto para corrección":"Rechazado"} por admin: ${texto}`, [
       { ids: [s.usuario], tipo: "rechazo", ruta: `/solicitudes/${id}`,
-        titulo: esComp ? "Comprobación devuelta para corrección" : "Solicitud rechazada por administración",
-        cuerpo: `Administración ${esComp ? "devolvió" : "rechazó"} tu ${s.tipo} de ${fmtMXN(s.monto)}: ${texto}` },
+        titulo: devolver ? "Solicitud devuelta para corrección" : "Solicitud rechazada por administración",
+        cuerpo: `Administración ${devolver ? "devolvió" : "rechazó"} tu ${s.tipo} de ${fmtMXN(s.monto)}: ${texto}${devolver ? ". Entra a la solicitud para corregirla y reenviarla." : ""}` },
     ])
     setSolicitudes(prev=>prev.filter(x=>x.id!==id))
     setRechazandoId(null); setMotivo(""); setMotivoError(false); setProcesando(null)
@@ -147,14 +147,19 @@ export default function AdminValidarPage() {
       ]}/>
 
       {/* Modal rechazo */}
-      <Dialog open={!!rechazandoId} size="sm" dismissible={!procesando}
+      <Dialog open={!!rechazandoId} size="md" dismissible={!procesando}
         onClose={()=>{setRechazandoId(null);setMotivo("");setMotivoError(false)}}
         title="Rechazar solicitud"
         description={solicitudes.find(s=>s.id===rechazandoId)?.concepto}
         footer={<>
           <button className="btn ghost" onClick={()=>{setRechazandoId(null);setMotivo("");setMotivoError(false)}}>Cancelar</button>
-          <button className="btn danger" onClick={()=>rechazandoId && rechazar(rechazandoId)} disabled={!!procesando}>
-            {procesando?"Procesando…":"Rechazar"}
+          {rechazandoId && solicitudes.find(s=>s.id===rechazandoId)?.tipo !== "anticipo" && (
+            <button className="btn warn" onClick={()=>rechazar(rechazandoId, true)} disabled={!!procesando}>
+              <RotateCcw size={15} strokeWidth={2}/> Devolver para corrección
+            </button>
+          )}
+          <button className="btn danger" onClick={()=>rechazandoId && rechazar(rechazandoId, false)} disabled={!!procesando}>
+            {procesando?"Procesando…":"Rechazar definitivo"}
           </button>
         </>}>
         <div className="field">
