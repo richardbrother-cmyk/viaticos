@@ -7,12 +7,12 @@ import { fmtMXN, fmtFecha } from "@/lib/format"
 import { StatusBadge, TipoBadge } from "@/components/ui/StatusBadge"
 import { Stepper } from "@/components/ui/Stepper"
 import Link from "next/link"
-import { Search, ArrowLeft, Landmark, XCircle, Download, Paperclip, CheckCircle2, ShieldCheck, Banknote, Pencil, SearchX } from "lucide-react"
+import { Search, ArrowLeft, Landmark, XCircle, Download, Paperclip, CheckCircle2, ShieldCheck, Banknote, Pencil, SearchX, Hand, Copy } from "lucide-react"
 import { Timeline } from "@/components/ui/Timeline"
 import { SkeletonPage } from "@/components/ui/Skeleton"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { useUsuario } from "@/lib/UsuarioContext"
-import { ResumenGasto, lineasDe, useResumenes } from "@/components/ui/ResumenGasto"
+import { ResumenGasto, lineasDe, useResumenes, esImporteManual } from "@/components/ui/ResumenGasto"
 import { ZipComprobantes } from "@/components/ui/ZipComprobantes"
 import { VisorArchivos, type ArchivoVisor } from "@/components/ui/VisorArchivos"
 import { useCatalogos } from "@/hooks/useCatalogos"
@@ -225,13 +225,14 @@ export default function DetallePage() {
               </tr>
             </thead>
             <tbody>
-              {s.cfdi.map((cf: any) => (
+              {s.cfdi.map((cf: any) => { const manual = esImporteManual(cf), gemelo = cf.huella ? (s.cfdi as any[]).find(o => o.id !== cf.id && o.huella === cf.huella) : null; return (
                 <tr key={cf.id} className={previa !== null && duenoVisor[previa] === cf.id ? "fila-activa" : undefined}
-                  style={cf.archivo_url ? { cursor: "pointer" } : undefined} title={cf.archivo_url ? "Ver el archivo" : undefined}
+                  style={{ ...(cf.archivo_url ? { cursor: "pointer" } : {}), ...(manual ? { background: "var(--warn-soft)", boxShadow: "inset 3px 0 0 var(--warn)" } : {}) }} title={cf.archivo_url ? "Ver el archivo" : undefined}
                   onClick={cf.archivo_url ? () => setPrevia(inicioVisor[cf.id] ?? 0) : undefined}>
                   <td className="cell-title">
                     <div>{cf.emisor || "—"}</div>
                     {cf.uuid && <div className="uuid" style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 2 }} title={cf.uuid}>{cf.uuid.slice(0, 20)}…</div>}
+                    {gemelo && <div style={{ fontSize: 11, fontWeight: 600, color: "var(--danger)", marginTop: 3 }}><Copy size={11} strokeWidth={2.25} style={{ verticalAlign: "-0.1em" }}/> Mismo archivo que {gemelo.emisor || "otro renglón"}</div>}
                   </td>
                   <td data-label="Cuenta" style={{ fontSize: 12 }}>
                     {puedeCambiarCuenta && catalogoGastos.length > 0 ? (
@@ -253,7 +254,9 @@ export default function DetallePage() {
                     {cf.comensales ? <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>{cf.comensales} {Number(cf.comensales) === 1 ? "comensal" : "comensales"}</div> : null}
                     {cf.observaciones || <span className="muted">—</span>}
                   </td>
-                  <td className="num cell-amount" data-label="Total">{fmtMXN(parseFloat(cf.total))}</td>
+                  <td className="num cell-amount" data-label="Total">{fmtMXN(parseFloat(cf.total))}
+                    {manual && <div title="Sin XML: el importe lo tecleó quien comprueba" style={{ fontSize: 10.5, fontWeight: 700, color: "var(--warn)", marginTop: 2, whiteSpace: "nowrap" }}><Hand size={11} strokeWidth={2.25} style={{ verticalAlign: "-0.1em" }}/> A mano</div>}
+                  </td>
                   <td data-label="SAT">
                     {cf.sat_estado && (
                       <span className={`badge ${cf.sat_estado === "Vigente" ? "comprobado" : "solicitado"}`}>{cf.sat_estado}</span>
@@ -273,7 +276,7 @@ export default function DetallePage() {
                     )}
                   </td>
                 </tr>
-              ))}
+              )})}
             </tbody>
           </table>
         </div>

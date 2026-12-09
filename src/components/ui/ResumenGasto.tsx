@@ -1,6 +1,7 @@
 "use client"
 import { useEffect, useState } from "react"
-import { AlertTriangle, CalendarDays } from "lucide-react"
+import { AlertTriangle, CalendarDays, Hand } from "lucide-react"
+import { sinCfdi } from "@/lib/pdfDeFactura"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
 import { useCatalogos } from "@/hooks/useCatalogos"
@@ -11,7 +12,11 @@ export const lineasDe = (cfdi: any[] | null | undefined): LineaResumen[] =>
   (cfdi || []).filter(c => !String(c.uuid || "").startsWith("CIERRE")).map(c => ({
     cuenta: c.cuenta || "", nombreCuenta: c.nombre_cuenta, total: parseFloat(c.total) || 0,
     comensales: c.comensales ? Number(c.comensales) : null, fechaEmision: c.fecha_emision,
+    manual: esImporteManual(c),
   }))
+
+/** Renglón sin XML con importe: el monto lo tecleó quien comprueba, no viene de una factura. */
+export const esImporteManual = (c: { uuid?: string | null; total?: any }) => sinCfdi(c.uuid) && (parseFloat(c.total) || 0) > 0
 
 let cacheLimites: Promise<LimiteResumen[]> | null = null
 /** Límites de gasto activos; se piden una sola vez por visita. */
@@ -67,6 +72,9 @@ export function ResumenGasto({ datos, rol, compacto = false }: { datos?: DatosRe
   const lineas = datos.lineas.map(l => ({ ...l, nombreCuenta: catalogoGastos.find(g => g.cuenta === l.cuenta)?.nombre || l.nombreCuenta || "Otros gastos" }))
   const r = resumenGasto(lineas, { salida: datos.salida, regreso: datos.regreso })
   const alertas = alertasDeLimite(lineas, limites, rol, r.dias)
+  const manuales = lineas.filter(l => l.manual)
+  const totalManual = manuales.reduce((a, l) => a + l.total, 0)
+  const textoManual = manuales.length === 1 ? "1 importe capturado a mano" : `${manuales.length} importes capturados a mano`
   const dias = r.dias === null ? null : `${r.dias === 1 ? "1 día" : `${r.dias} días`}${r.origen === "facturas" ? " según facturas" : " de viaje"}`
   const rango = r.desde && r.hasta ? (r.desde === r.hasta ? fechaCorta(r.desde) : `${fechaCorta(r.desde)} – ${fechaCorta(r.hasta)}`) : ""
   const detalle = (c: (typeof r.conceptos)[number]) => {
@@ -84,6 +92,7 @@ export function ResumenGasto({ datos, rol, compacto = false }: { datos?: DatosRe
           {c.nombre} <b style={{ fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>{fmtMXN(c.total)}</b>
         </span>
       ))}
+      {manuales.length > 0 && <span title="Renglones sin XML: el importe lo tecleó quien comprueba. Revísalos contra su archivo." style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: "var(--warn-soft)", color: "var(--warn)", display: "inline-flex", gap: 4, alignItems: "center" }}><Hand size={11} strokeWidth={2.25}/> {textoManual} · {fmtMXN(totalManual)}</span>}
       {alertas.length > 0 && <span title={alertas.map(textoAlerta).join("\n")} style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: "var(--danger-soft)", color: "var(--danger)", display: "inline-flex", gap: 4, alignItems: "center" }}><AlertTriangle size={11} strokeWidth={2.25}/> {alertas.length === 1 ? "Rebasa un límite" : `Rebasa ${alertas.length} límites`}</span>}
     </div>
   )
@@ -108,6 +117,14 @@ export function ResumenGasto({ datos, rol, compacto = false }: { datos?: DatosRe
         </table>
       )}
       {r.origen === "facturas" && <div className="field-hint" style={{ marginTop: 8 }}>Esta solicitud no trae fechas de viaje: los días se estiman con la primera y la última factura.</div>}
+      {manuales.length > 0 && (
+        <div className="notice warn" role="alert" style={{ marginTop: 12 }}>
+          <Hand size={16} strokeWidth={2}/>
+          <div><b>Contiene {textoManual} por {fmtMXN(totalManual)}.</b>
+            <div style={{ marginTop: 4 }}>No vienen de un XML: el monto lo tecleó quien comprueba. Están marcados abajo con <Hand size={12} strokeWidth={2.25} style={{ verticalAlign: "-0.1em" }}/> <b>A mano</b>; abre cada archivo y confirma que ampara ese importe.</div>
+          </div>
+        </div>
+      )}
       {alertas.length > 0 && (
         <div className="notice warn" role="alert" style={{ marginTop: 12 }}>
           <AlertTriangle size={16} strokeWidth={2}/>

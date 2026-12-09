@@ -1,7 +1,9 @@
 // Resumen de una comprobación o reembolso para quien autoriza: cuánto se gastó en cada concepto,
 // cuántos días duró el viaje y si algo rebasa un límite de gasto. Sin dependencias de pantalla.
 
-export interface LineaResumen { cuenta: string; nombreCuenta?: string | null; total: number; comensales?: number | null; fechaEmision?: string | null }
+export interface LineaResumen { cuenta: string; nombreCuenta?: string | null; total: number; comensales?: number | null; fechaEmision?: string | null
+  /** El importe no viene de un XML: lo capturó la persona (ticket, foto o PDF) */
+  manual?: boolean }
 export interface LimiteResumen { nombre: string; cuenta: string | null; limite_monto: number | null; limite_diario: number | null; aplica_rol: string | null; por_persona?: boolean | null; activo?: boolean }
 export interface ConceptoResumen {
   cuenta: string; nombre: string; total: number; n: number
