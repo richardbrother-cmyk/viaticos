@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client"
 import { parseCFDIXml } from "@/lib/cfdi"
 import { normalizaCuentaAsync } from "@/lib/normalizaCuenta"
 import { getDiasMaxFactura } from "@/lib/ajustes"
+import { huellaDe, archivoYaUsado } from "@/lib/huella"
 import type { CfdItem } from "@/types"
 import { UploadCloud, Loader2 } from "lucide-react"
 
@@ -158,6 +159,18 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
         }
       }
 
+      // Tickets, fotos y PDF: su huella delata el mismo archivo presentado dos veces
+      const huella = await huellaDe(file)
+      const usado = await archivoYaUsado(huella, propia).catch(() => null)
+      if (usado) {
+        return {
+          uuid: `${isPdf ? "PDF" : "IMG"}-${Date.now()}-${n}`,
+          emisor: file.name, concepto: isPdf ? "PDF sin XML" : "Imagen sin factura", nombreArchivo: file.name,
+          subtotal: 0, iva: 0, total: 0, cuenta: await normalizaCuentaAsync("__nd__", catalogoGastos), confianza: 0.3,
+          archivoUrl: await subida, huella, duplicado: true, motivoDup: usado,
+        } as unknown as CfdItem
+      }
+
       if (isImg) {
         // OCR de tickets y recibos, en el propio teléfono o computadora
         setOcrProgress(`Leyendo ticket: ${file.name}…`)
@@ -172,7 +185,7 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
             concepto: text.slice(0, 60).replace(/\n/g, " ").trim() || "Ticket sin factura",
             subtotal, iva, total,
             cuenta: cuentaNorm, confianza: total > 0 ? 0.7 : 0.3,
-            archivoUrl, duplicado: false,
+            archivoUrl, huella, duplicado: false,
             ocrLeido: true,
           } as unknown as CfdItem
         } catch {
@@ -182,7 +195,7 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
             emisor: file.name, concepto: "Imagen sin factura",
             subtotal: 0, iva: 0, total: 0,
             cuenta: await normalizaCuentaAsync("__nd__", catalogoGastos), confianza: 0.3,
-            archivoUrl: await subida, duplicado: false,
+            archivoUrl: await subida, huella, duplicado: false,
           } as unknown as CfdItem
         }
       }
@@ -194,7 +207,7 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
         emisor: file.name, concepto: "PDF sin XML", nombreArchivo: file.name,
         subtotal: 0, iva: 0, total: 0,
         cuenta: cuentaPdf, confianza: 0.3,
-        archivoUrl: archivoPdf, duplicado: false,
+        archivoUrl: archivoPdf, huella, duplicado: false,
       } as unknown as CfdItem
     }
 

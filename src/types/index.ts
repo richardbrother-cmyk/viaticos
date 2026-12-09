@@ -58,6 +58,12 @@ export interface CfdItem {
   satEstado?: string | null
   /** Personas que comieron con esta factura (solo en consumo de alimentos) */
   comensales?: number | null
+  /** Huella (SHA-256) del PDF o la foto del renglón: delata el mismo archivo subido dos veces */
+  huella?: string | null
+  /** Es copia exacta de otro archivo de la lista: no cuenta */
+  copia?: boolean
+  /** El PDF de esta factura es el mismo archivo que el de otra (emisor de la otra) */
+  pdfRepetidoDe?: string | null
   duplicado?: boolean
   motivoDup?: string
   ocrLeido?: boolean

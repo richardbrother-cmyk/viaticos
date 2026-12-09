@@ -12,6 +12,7 @@ import { FechasViaje, errorDeViaje, type Viaje } from "@/components/ui/FechasVia
 import { MotivoExcluido } from "@/components/ui/MotivoExcluido"
 import { PdfFactura } from "@/components/ui/PdfFactura"
 import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
+import { useRevisarRepetidos } from "@/hooks/useRevisarRepetidos"
 import { createClient } from "@/lib/supabase/client"
 import { notificarGerente, insertNotif, usuariosPorRol } from "@/lib/notificaciones"
 import { fmtMXN, fmtFecha } from "@/lib/format"
@@ -35,6 +36,7 @@ function NuevaComprobacionInner() {
   const [anticipos, setAnticipos] = useState<Solicitud[]>([])
   const [anticipoSel, setAnticipoSel] = useState<Solicitud | null>(null)
   const [items, setItems] = useState<CfdItem[]>([])
+  useRevisarRepetidos(items, setItems)
   const [enviando, setEnviando] = useState(false)
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null)
 
@@ -120,7 +122,7 @@ function NuevaComprobacionInner() {
           subtotal: parseFloat(c.subtotal) || 0, iva: parseFloat(c.iva) || 0, total: parseFloat(c.total) || 0,
           cuenta: c.cuenta, confianza: c.confianza, archivoUrl: c.archivo_url, archivoPdfUrl: c.archivo_pdf_url || null,
           rfcEmisor: c.rfc_emisor, rfcReceptor: c.rfc_receptor, fechaEmision: c.fecha_emision || undefined,
-          duplicado: false, observaciones: c.observaciones || "", comensales: c.comensales || null,
+          duplicado: false, observaciones: c.observaciones || "", comensales: c.comensales || null, huella: c.huella || null,
         } as unknown as CfdItem))
         if (b.fecha_salida || b.fecha_regreso) { const v = { salida: b.fecha_salida || "", regreso: b.fecha_regreso || "" }; setViaje(v); viajeRef.current = v }
         idRef.current = b.id; fotoRef.current = foto(lista)
@@ -162,7 +164,7 @@ function NuevaComprobacionInner() {
         subtotal: it.subtotal, iva: it.iva, total: it.total,
         cuenta: it.cuenta, confianza: it.confianza, archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null,
         rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
-        fecha_emision: (it as any).fechaEmision || null, observaciones: (it as any).observaciones || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,
+        fecha_emision: (it as any).fechaEmision || null, observaciones: (it as any).observaciones || null, huella: it.huella || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,
       })))
       if (error) return false
       fotoRef.current = f

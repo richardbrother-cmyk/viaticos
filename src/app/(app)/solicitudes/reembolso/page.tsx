@@ -10,6 +10,7 @@ import { FechasViaje, errorDeViaje, type Viaje } from "@/components/ui/FechasVia
 import { MotivoExcluido } from "@/components/ui/MotivoExcluido"
 import { PdfFactura } from "@/components/ui/PdfFactura"
 import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
+import { useRevisarRepetidos } from "@/hooks/useRevisarRepetidos"
 import { createClient } from "@/lib/supabase/client"
 import { notificarGerente, insertNotif, usuariosPorRol } from "@/lib/notificaciones"
 import { fmtMXN } from "@/lib/format"
@@ -17,6 +18,7 @@ import { parseCFDIXml } from "@/lib/cfdi"
 import { useCatalogos } from "@/hooks/useCatalogos"
 import { isComidas } from "@/lib/cuentaComidas"
 import { normalizaCuentaAsync } from "@/lib/normalizaCuenta"
+import { huellaDe, archivoYaUsado } from "@/lib/huella"
 import { getDiasMaxFactura } from "@/lib/ajustes"
 import { avisarPendiente, quienAutoriza } from "@/lib/notify"
 import type { CfdItem } from "@/types"
@@ -31,6 +33,7 @@ export default function NuevoReembolsoPage() {
   const [concepto,  setConcepto]  = useState("")
   const [viaje, setViaje] = useState<Viaje>({ salida: "", regreso: "" })
   const [items,     setItems]     = useState<ItemConObs[]>([])
+  useRevisarRepetidos(items, setItems)
   const [enviando,  setEnviando]  = useState(false)
   const [toast,     setToast]     = useState<{ msg: string; ok: boolean } | null>(null)
   const [procesando, setProcesando] = useState(false)
@@ -75,10 +78,13 @@ export default function NuevoReembolsoPage() {
       subida.catch(() => null)
 
       if (!isXml) {
+        // Su huella delata el mismo archivo presentado dos veces
+        const huella = await huellaDe(file)
+        const usado = await archivoYaUsado(huella).catch(() => null)
         return {
           uuid: "", emisor: file.name, concepto: isPdf ? "PDF sin XML" : file.name, nombreArchivo: file.name,
           subtotal: 0, iva: 0, total: 0, cuenta: "6121200001",
-          confianza: 0.5, archivoUrl: await subida, duplicado: false,
+          confianza: 0.5, archivoUrl: await subida, huella, duplicado: !!usado, motivoDup: usado || undefined,
         } as ItemConObs
       }
 
@@ -163,7 +169,7 @@ export default function NuevoReembolsoPage() {
         cuenta: it.cuenta, confianza: it.confianza,
         archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null,
         rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
-        observaciones: it.observaciones || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,
+        observaciones: it.observaciones || null, huella: it.huella || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,
             nombre_cuenta: catalogoGastos.find(g => g.cuenta === it.cuenta)?.nombre || null,
       })))
     }

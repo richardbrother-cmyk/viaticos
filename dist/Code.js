@@ -147,6 +147,7 @@ var App = (() => {
         sat_validado_at: "s",
         observaciones: "s",
         comensales: "n",
+        huella: "s",
         fecha_emision: "s",
         created_at: "s"
       },

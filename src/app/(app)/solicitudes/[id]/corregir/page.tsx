@@ -11,6 +11,9 @@ import { useRouter, useParams } from "next/navigation"
 import { MontoComprobante, conMonto } from "@/components/ui/MontoComprobante"
 import { PdfFactura } from "@/components/ui/PdfFactura"
 import { acomodarPdfs, pendientesDePdf } from "@/lib/pdfDeFactura"
+import { MotivoExcluido } from "@/components/ui/MotivoExcluido"
+import { huellaDe } from "@/lib/huella"
+import { useRevisarRepetidos } from "@/hooks/useRevisarRepetidos"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
 import { useCatalogos } from "@/hooks/useCatalogos"
@@ -29,6 +32,7 @@ export default function CorregirComprobacionPage() {
 
   const [solicitud, setSolicitud]   = useState<any>(null)
   const [items,     setItems]       = useState<ItemConObs[]>([])
+  useRevisarRepetidos(items, setItems)
   const [enviando,  setEnviando]    = useState(false)
   const [adjuntando, setAdjuntando] = useState<number | null>(null)
   const [toast,     setToast]       = useState<{ msg: string; ok: boolean } | null>(null)
@@ -49,7 +53,7 @@ export default function CorregirComprobacionPage() {
           cuenta: c.cuenta, confianza: c.confianza,
           archivoUrl: c.archivo_url, archivoPdfUrl: c.archivo_pdf_url || null, rfcEmisor: c.rfc_emisor,
           rfcReceptor: c.rfc_receptor, duplicado: false,
-          observaciones: c.observaciones || "", comensales: c.comensales || null,
+          observaciones: c.observaciones || "", comensales: c.comensales || null, huella: c.huella || null,
         } as ItemConObs)))
       })
   }, [id, router])
@@ -59,10 +63,11 @@ export default function CorregirComprobacionPage() {
     if (!file) return
     setAdjuntando(i)
     const sb = createClient()
+    const huella = await huellaDe(file)
     const { data } = await sb.storage.from(BUCKET_COMPROBANTES).upload(`${id}/${Date.now()}-a${i}.${file.name.split(".").pop()}`, file, { upsert: true })
     setAdjuntando(null)
     if (!data?.path) { showToast(`⚠ No se pudo guardar ${file.name}. Intenta de nuevo`, false); return }
-    setItems(prev => prev.map((x, j) => j === i ? { ...x, archivoUrl: data.path } : x))
+    setItems(prev => prev.map((x, j) => j === i ? { ...x, archivoUrl: data.path, huella } : x))
   }
 
   const handleReenviar = async () => {
@@ -92,7 +97,7 @@ export default function CorregirComprobacionPage() {
       subtotal: it.subtotal, iva: it.iva, total: it.total,
       cuenta: it.cuenta, confianza: it.confianza,
       archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null, rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
-      observaciones: it.observaciones || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,
+      observaciones: it.observaciones || null, huella: it.huella || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,
     })))
 
     // Reset to solicitado
@@ -181,7 +186,7 @@ export default function CorregirComprobacionPage() {
           <tbody>
             {items.map((it,i)=>(
               <tr key={i}>
-                <td className="cell-title" style={{fontSize:12}}>{it.emisor}<div><PdfFactura i={i} items={items} setItems={setItems} carpeta={id}/></div></td>
+                <td className="cell-title" style={{fontSize:12}}>{it.emisor}<div><PdfFactura i={i} items={items} setItems={setItems} carpeta={id}/></div><MotivoExcluido item={it as any}/></td>
                 <td className="cell-sub" style={{fontSize:12}}>{it.concepto}</td>
                 <td className="cell-field" data-label="Cuenta">
                   <select className="select" value={it.cuenta}

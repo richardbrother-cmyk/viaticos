@@ -4,6 +4,7 @@ import { FileCheck2, Paperclip } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { BUCKET_COMPROBANTES } from "@/lib/archivos"
 import { esFactura, esPdfSuelto } from "@/lib/pdfDeFactura"
+import { huellaDe } from "@/lib/huella"
 import type { CfdItem } from "@/types"
 
 interface Props<T extends CfdItem> {
@@ -28,16 +29,18 @@ export function PdfFactura<T extends CfdItem>({ i, items, setItems, carpeta }: P
     const adjuntar = async (file: File | null) => {
       if (!file) return
       setSubiendo(true); setError(false)
+      const huella = await huellaDe(file)
       const { data } = await createClient().storage.from(BUCKET_COMPROBANTES).upload(`${carpeta || "tmp"}/${Date.now()}-pdf${i}.pdf`, file, { upsert: true })
       setSubiendo(false)
       if (!data?.path) { setError(true); return }
-      setItems(prev => prev.map(x => x.uuid === it.uuid ? { ...x, archivoPdfUrl: data.path } : x))
+      setItems(prev => prev.map(x => x.uuid === it.uuid ? { ...x, archivoPdfUrl: data.path, huella } : x))
     }
+    const mal = !it.archivoPdfUrl || !!it.pdfRepetidoDe
     return (
       <label style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, fontSize: 11, fontWeight: 600, cursor: "pointer",
-        color: it.archivoPdfUrl ? "var(--accent)" : "var(--danger)" }} title={it.archivoPdfUrl ? "Cambiar el PDF de esta factura" : "Adjunta el PDF de esta factura"}>
-        {it.archivoPdfUrl ? <FileCheck2 size={12} strokeWidth={2}/> : <Paperclip size={12} strokeWidth={2}/>}
-        {subiendo ? "Subiendo…" : error ? "No se pudo subir · reintentar" : it.archivoPdfUrl ? "XML y PDF" : "Falta el PDF · adjuntar"}
+        color: mal ? "var(--danger)" : "var(--accent)", whiteSpace: "normal" }} title={it.archivoPdfUrl ? "Cambiar el PDF de esta factura" : "Adjunta el PDF de esta factura"}>
+        {!mal ? <FileCheck2 size={12} strokeWidth={2} style={{ flexShrink: 0 }}/> : <Paperclip size={12} strokeWidth={2} style={{ flexShrink: 0 }}/>}
+        {subiendo ? "Subiendo…" : error ? "No se pudo subir · reintentar" : it.pdfRepetidoDe ? `Este PDF es el mismo archivo que el de ${it.pdfRepetidoDe} · cambiar` : it.archivoPdfUrl ? "XML y PDF" : "Falta el PDF · adjuntar"}
         <input type="file" accept=".pdf,application/pdf" hidden disabled={subiendo}
           onChange={e => { adjuntar(e.target.files?.[0] || null); e.target.value = "" }}/>
       </label>
@@ -49,7 +52,7 @@ export function PdfFactura<T extends CfdItem>({ i, items, setItems, carpeta }: P
   const vincular = (uuid: string) => setItems(prev => {
     const pdf = prev[i]
     if (!pdf || !uuid) return prev
-    return prev.map(x => x.uuid === uuid ? { ...x, archivoPdfUrl: pdf.archivoUrl } : x).filter((_, j) => j !== i)
+    return prev.map(x => x.uuid === uuid ? { ...x, archivoPdfUrl: pdf.archivoUrl, huella: pdf.huella || x.huella } : x).filter((_, j) => j !== i)
   })
   return (
     <div style={{ marginTop: 4, fontSize: 11, color: "var(--text-2)", fontWeight: 400 }}>

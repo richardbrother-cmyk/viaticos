@@ -73,7 +73,7 @@ export const SCHEMA: Record<string, TableDef> = {
     cols: {
       id: "s", solicitud_id: "s", uuid: "s", emisor: "s", concepto: "s", subtotal: "n", iva: "n", total: "n",
       cuenta: "s", nombre_cuenta: "s", confianza: "n", archivo_url: "s", archivo_pdf_url: "s", archivo_xml_url: "s",
-      rfc_emisor: "s", rfc_receptor: "s", sat_estado: "s", sat_validado_at: "s", observaciones: "s", comensales: "n",
+      rfc_emisor: "s", rfc_receptor: "s", sat_estado: "s", sat_validado_at: "s", observaciones: "s", comensales: "n", huella: "s",
       fecha_emision: "s", created_at: "s",
     },
     defaults: { id: "uuid", created_at: "now" },
