@@ -92,10 +92,13 @@ export function CompUploader({ solicitudId, propia, catalogoGastos, onAdd }: Pro
   const checkDuplicate = async (uuid: string): Promise<string | null> => {
     if (!uuid || uuid.startsWith("SIN-")) return null
     const sb = createClient()
+    // Una solicitud rechazada ya no cuenta: sus facturas se pueden volver a presentar
     const { data } = await sb.from("comprobantes_cfdi")
-      .select("solicitud_id")
+      .select("solicitud_id, solicitudes!inner(status)")
       .eq("uuid", uuid)
-    return (data || []).some((d: any) => d.solicitud_id !== propia) ? "Ya comprobado" : null
+      .not("solicitudes.status", "eq", "rechazado")
+    const otra = (data || []).find((d: any) => d.solicitud_id !== propia) as any
+    return otra ? `ya está en la solicitud ${otra.solicitud_id}` : null
   }
 
   const processFiles = useCallback(async (files: FileList | null) => {

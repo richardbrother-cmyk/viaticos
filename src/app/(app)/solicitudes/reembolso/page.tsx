@@ -53,7 +53,7 @@ export default function NuevoReembolsoPage() {
       .eq("uuid", uuid)
       .not("solicitudes.status", "eq", "rechazado")
       .limit(1)
-    return data && data.length > 0 ? "Ya comprobado en otra solicitud" : null
+    return data && data.length > 0 ? `ya está en la solicitud ${(data[0] as any).solicitud_id}` : null
   }, [items])
 
   const handleFiles = useCallback(async (files: FileList | null) => {
