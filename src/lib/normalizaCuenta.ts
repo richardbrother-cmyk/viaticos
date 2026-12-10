@@ -8,7 +8,7 @@ const TIPO_CATALOG_PATTERNS: Record<string, RegExp> = {
   peaje:           /(peaje|caseta|autopista|telepeaje)/i,
   estacionamiento: /(estacionamiento|parking)/i,
   gasolina:        /(gasolina|combustible|diésel|diesel|gas)/i,
-  taxi:            /(taxi|transporte.*local|uber|didi|terrestre)/i,
+  taxi:            /(taxi|transporte.*local|uber|didi|terrestre|pasaje)/i,
   aereo:           /(aéreo|vuelo|boleto|avión|pasaje)/i,
   nd:              /(no deducible|nd\b)/i,
 }

@@ -30,3 +30,7 @@ export const zipComprobantes = (solicitudId: string) =>
 /** Marca (o desmarca) la póliza de una solicitud como capturada en SAP, con su número de documento. */
 export const marcarPoliza = (solicitudId: string, capturada: boolean, documento = "") =>
   llamar<{ poliza_sap: string | null; poliza_capturada_por: string | null; poliza_capturada_at: string | null; por: string | null }>("marcarPoliza", { solicitudId, capturada, documento })
+
+/** Cambia el número de una cuenta contable en el catálogo y en todo lo que la usa; si el número ya existe, las une. */
+export const cambiarCuenta = (de: string, a: string, nombre: string, grupo: string) =>
+  llamar<{ de: string; a: string; nombre: string; unida: boolean; comprobantes: number; partidas: number; limites: number }>("cambiarCuenta", { de, a, nombre, grupo }, true)

@@ -671,3 +671,25 @@ describe("tesorería por división", () => {
     expect(liberar().data[0].status).toBe("liberado")
   })
 })
+
+describe("cambio de número de una cuenta contable", () => {
+  const usan = (cta: string) => store.rows("comprobantes_cfdi").filter(x => String(x.cuenta) === cta).length
+  it("lleva el número nuevo al catálogo y a lo que usaba el anterior; unir dos cuentas deja una sola", () => {
+    expect(() => llamar("cambiarCuenta", { de: "6121000002", a: "6122900003" })).toThrow(/Solo administración/)
+    como("admin")
+    const antes = usan("6121000002")
+    expect(antes).toBeGreaterThan(0)
+    const r = llamar("cambiarCuenta", { de: "6121000002", a: "6122900003" })
+    expect(r).toMatchObject({ a: "6122900003", nombre: "Hospedaje", unida: false, comprobantes: antes })
+    expect(usan("6121000002")).toBe(0)
+    expect(store.rows("cuentas_contables").map(x => x.cuenta)).not.toContain("6121000002")
+    // Avión y taxis terminan en la misma: Pasajes Nacionales
+    llamar("cambiarCuenta", { de: "6121000003", a: "6122900001", nombre: "Pasajes Nacionales" })
+    const u = llamar("cambiarCuenta", { de: "6121000004", a: "6122900001" })
+    expect(u).toMatchObject({ unida: true, nombre: "Pasajes Nacionales" })
+    const cat = store.rows("cuentas_contables").filter(x => ["6121000003", "6121000004", "6122900001"].includes(x.cuenta))
+    expect(cat.map(x => [x.cuenta, x.nombre])).toEqual([["6122900001", "Pasajes Nacionales"]])
+    expect(store.rows("comprobantes_cfdi").filter(x => x.cuenta === "6122900001").every(x => x.nombre_cuenta === "Pasajes Nacionales")).toBe(true)
+    expect(() => llamar("cambiarCuenta", { de: "0000", a: "1" })).toThrow(/no está en el catálogo/)
+  })
+})

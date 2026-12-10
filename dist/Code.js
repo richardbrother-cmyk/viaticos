@@ -1409,6 +1409,41 @@ Abrir en la app: ${enlace}`,
     c.invalidar("solicitudes");
     return { poliza_sap: fila.poliza_sap, poliza_capturada_por: fila.poliza_capturada_por, poliza_capturada_at: fila.poliza_capturada_at, por: a.capturada ? c.real.nombre : null };
   }
+  function cambiarCuenta(c, a) {
+    exigir(c);
+    if (c.rol !== "admin") throw new ErrorAccion("Solo administraci\xF3n puede cambiar el n\xFAmero de una cuenta");
+    const de = String(a.de || "").trim(), nueva = String(a.a || "").trim();
+    if (!de || !nueva) throw new ErrorAccion("Indica la cuenta actual y el n\xFAmero nuevo");
+    if (!/^[0-9A-Za-z.-]{1,20}$/.test(nueva)) throw new ErrorAccion("El n\xFAmero de cuenta solo lleva letras, n\xFAmeros, puntos o guiones");
+    if (de === nueva) throw new ErrorAccion("El n\xFAmero nuevo es igual al actual");
+    const cat = c.store.rows("cuentas_contables");
+    const iDe = cat.findIndex((x) => String(x.cuenta) === de);
+    if (iDe < 0) throw new ErrorAccion(`La cuenta ${de} no est\xE1 en el cat\xE1logo`);
+    const iA = cat.findIndex((x) => String(x.cuenta) === nueva);
+    const destino = iA >= 0 ? cat[iA] : null;
+    const nombre = String(a.nombre || "").trim() || (destino ? destino.nombre : cat[iDe].nombre);
+    const grupo = String(a.grupo || "").trim() || (destino ? destino.grupo : cat[iDe].grupo);
+    const mover = (tabla, conNombre) => {
+      const cambios = c.store.rows(tabla).map((fila, idx) => ({ idx, fila })).filter((x) => String(x.fila.cuenta ?? "") === de || conNombre && String(x.fila.cuenta ?? "") === nueva && x.fila.nombre_cuenta !== nombre).map((x) => ({ idx: x.idx, fila: { ...x.fila, cuenta: nueva, ...conNombre ? { nombre_cuenta: nombre } : {} } }));
+      if (cambios.length) {
+        c.store.update(tabla, cambios);
+        c.invalidar(tabla);
+      }
+      return cambios.length;
+    };
+    const comprobantes = mover("comprobantes_cfdi", true);
+    const partidas = mover("solicitud_items", false);
+    const limites = mover("limites_gasto", false);
+    if (destino) {
+      c.store.update("cuentas_contables", [{ idx: iA, fila: { ...destino, nombre, grupo, activo: true } }]);
+      c.store.remove("cuentas_contables", [iDe]);
+    } else {
+      c.store.update("cuentas_contables", [{ idx: iDe, fila: { ...cat[iDe], cuenta: nueva, nombre, grupo } }]);
+    }
+    c.invalidar("cuentas_contables");
+    c.p.log(`Cuenta ${de} \u2192 ${nueva} (${nombre}) por ${c.realId}: ${comprobantes} comprobantes, ${partidas} partidas, ${limites} l\xEDmites`);
+    return { de, a: nueva, nombre, unida: !!destino, comprobantes, partidas, limites };
+  }
   function borrarArchivos(c, a) {
     exigir(c);
     const registro = c.store.rows("archivos");
@@ -1531,6 +1566,7 @@ Enviado por ${c.yo.nombre}.`,
     borrarArchivos,
     zipComprobantes,
     marcarPoliza,
+    cambiarCuenta,
     avisar,
     validarSat,
     recordatorios,

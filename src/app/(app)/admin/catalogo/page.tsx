@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/client"
 import { Toast } from "@/components/ui/Toast"
 import { Dialog } from "@/components/ui/Dialog"
 import { Download, Plus } from "lucide-react"
+import { cambiarCuenta } from "@/lib/api"
 
 const GRUPOS = ["Transporte","Hospedaje","Alimentos","Combustible","Estacionamiento","Peaje","Servicios","No Deducibles","Otros"]
 
@@ -12,6 +13,9 @@ export default function AdminCatalogoPage() {
   const [editing, setEditing] = useState<any|null>(null)
   const [busqueda, setBusqueda] = useState("")
   const [guardando, setGuardando] = useState(false)
+  // Cambio de número: lleva la cuenta nueva a todo lo que usaba la anterior
+  const [cambio, setCambio] = useState<{ de: any; a: string; nombre: string; grupo: string } | null>(null)
+  const [errorCambio, setErrorCambio] = useState("")
   const [toast, setToast] = useState<string|null>(null)
   const [filtroGrupo, setFiltroGrupo] = useState("todos")
 
@@ -38,6 +42,19 @@ export default function AdminCatalogoPage() {
     if (error) showToast("⚠ " + error.message)
     else { showToast("✓ Guardado"); await load() }
     setEditing(null); setGuardando(false)
+  }
+
+  const destinoCambio = cambio ? cuentas.find(c => c.cuenta === cambio.a.trim() && c.cuenta !== cambio.de.cuenta) : null
+  const aplicarCambio = async () => {
+    if (!cambio) return
+    setGuardando(true); setErrorCambio("")
+    try {
+      const r = await cambiarCuenta(cambio.de.cuenta, cambio.a.trim(), cambio.nombre.trim(), cambio.grupo)
+      setCambio(null)
+      showToast(`✓ ${r.de} ahora es ${r.a}${r.unida ? " (unida)" : ""}: ${r.comprobantes} comprobantes, ${r.partidas} partidas y ${r.limites} límites actualizados`)
+      await load()
+    } catch (e: any) { setErrorCambio(e?.message || "No se pudo cambiar la cuenta") }
+    setGuardando(false)
   }
 
   const toggleActivo = async (c:any) => {
@@ -106,6 +123,41 @@ export default function AdminCatalogoPage() {
         )}
       </Dialog>
 
+      <Dialog open={!!cambio} size="md" dismissible={!guardando} onClose={()=>setCambio(null)}
+        title="Cambiar número de cuenta"
+        description={cambio ? `${cambio.de.cuenta} · ${cambio.de.nombre}` : ""}
+        footer={<>
+          <button className="btn ghost" onClick={()=>setCambio(null)} disabled={guardando}>Cancelar</button>
+          <button className="btn primary" onClick={aplicarCambio} disabled={guardando || !cambio?.a.trim() || !cambio?.nombre.trim()}>
+            {guardando ? "Cambiando…" : destinoCambio ? "Unir con esa cuenta" : "Cambiar número"}
+          </button>
+        </>}>
+        {cambio && <>
+          <div className="field">
+            <label htmlFor="cta-nueva">Número nuevo<span className="req">*</span></label>
+            <input id="cta-nueva" className="input mono" value={cambio.a} autoFocus
+              onChange={e => { const a = e.target.value; const d = cuentas.find(c => c.cuenta === a.trim() && c.cuenta !== cambio.de.cuenta); setCambio({ ...cambio, a, ...(d ? { nombre: d.nombre, grupo: d.grupo } : {}) }) }}/>
+          </div>
+          <div className="field">
+            <label htmlFor="cta-nombre">Nombre con el que queda<span className="req">*</span></label>
+            <input id="cta-nombre" className="input" value={cambio.nombre} onChange={e => setCambio({ ...cambio, nombre: e.target.value })}/>
+          </div>
+          <div className="field">
+            <label htmlFor="cta-grupo">Grupo</label>
+            <select id="cta-grupo" className="select" value={cambio.grupo} onChange={e => setCambio({ ...cambio, grupo: e.target.value })}>
+              {Array.from(new Set([...GRUPOS, cambio.grupo])).map(g => <option key={g} value={g}>{g}</option>)}
+            </select>
+          </div>
+          <div className="notice" style={{ marginTop: 4 }}>
+            <div>{destinoCambio
+              ? <><b>La cuenta {destinoCambio.cuenta} ya existe ({destinoCambio.nombre}).</b> Las dos se unen: todo lo registrado en {cambio.de.cuenta} pasa a {destinoCambio.cuenta} y {cambio.de.cuenta} desaparece del catálogo.</>
+              : <>El número cambia en el catálogo y en todos los comprobantes, partidas de anticipos y límites de gasto que usan esta cuenta, incluidas las solicitudes ya aprobadas.</>}
+              {" "}Las pólizas se generan con el número nuevo. No se puede deshacer; para regresar habría que cambiarlo otra vez.</div>
+          </div>
+          {errorCambio && <div className="notice danger" role="alert" style={{ marginTop: 8 }}><div>{errorCambio}</div></div>}
+        </>}
+      </Dialog>
+
       <div style={{display:"flex",gap:8,marginBottom:14,flexWrap:"wrap"}}>
         <input className="input" placeholder="Buscar por número o nombre…" value={busqueda}
           onChange={e=>setBusqueda(e.target.value)} style={{flex:"1 1 200px",maxWidth:320}}/>
@@ -128,6 +180,7 @@ export default function AdminCatalogoPage() {
                   color:c.activo?"var(--success)":"var(--text-3)"}}>{c.activo?"Activa":"Inactiva"}</span></td>
                 <td className="cell-actions"><div style={{display:"flex",gap:6}}>
                   <button className="btn sm ghost" onClick={()=>setEditing({...c})}>Editar</button>
+                  <button className="btn sm ghost" onClick={()=>{ setErrorCambio(""); setCambio({ de: c, a: "", nombre: c.nombre, grupo: c.grupo }) }}>Cambiar número</button>
                   <button className="btn sm ghost" style={{color:c.activo?"var(--danger)":"var(--success)"}} onClick={()=>toggleActivo(c)}>
                     {c.activo?"Desactivar":"Activar"}
                   </button>
