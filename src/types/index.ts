@@ -119,6 +119,8 @@ export interface PolizaLinea {
   haber: number
   concepto: string
   proveedor: string
+  /** Clave del empleado como proveedor en SAP: Z + número de empleado a 5 dígitos (Z03062) */
+  claveProveedor: string
   usuario: string
   ref: string
   _archivos?: Array<{ nombre: string; url: string | null; uuid: string | null; emisor?: string | null; total?: number }>

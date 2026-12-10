@@ -12,6 +12,12 @@ const PROVEEDOR_UNICO = "6000000"
  *  - "gastos": comprobaciones y reembolsos, que llevan facturas y cuentas de gasto.
  */
 export type GrupoPoliza = "anticipos" | "gastos"
+/** Clave del empleado como proveedor: Z + su número de empleado a 5 dígitos (3062 → Z03062). Vacía si no tiene número. */
+export function claveProveedor(numeroEmpleado?: string | null): string {
+  const n = String(numeroEmpleado || "").replace(/\D/g, "")
+  return n ? "Z" + n.padStart(5, "0") : ""
+}
+
 const esCierreDe = (s: Solicitud) => !!(s.esCierre || (s.concepto && s.concepto.includes("[CIERRE]")))
 export const grupoDe = (s: Solicitud): GrupoPoliza => (s.tipo === "anticipo" || esCierreDe(s) ? "anticipos" : "gastos")
 
@@ -58,7 +64,7 @@ export function generarPolizas(
     const polRef = `POL-${String(numPoliza).padStart(4, "0")}`
     // La cuenta del deudor es el número de empleado; si aún no lo tiene capturado se avisa en la propia póliza
     const cuentaDeudor = (u.numeroEmpleado || "").trim() || "SIN-NUMERO"
-    const base = { poliza: polRef, folio: s.id, fecha: fechaFmt, centro: centroId, area: c?.nombre || centroId }
+    const base = { poliza: polRef, folio: s.id, fecha: fechaFmt, centro: centroId, area: c?.nombre || centroId, claveProveedor: claveProveedor(u.numeroEmpleado) }
 
     if (s.tipo === "anticipo") {
       const division = u.division || "4105"

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { generarPolizas } from "../src/lib/polizas"
+import { claveProveedor, generarPolizas } from "../src/lib/polizas"
 
 const usuarios: any[] = [
   { id: "uuid-largo-1", numeroEmpleado: "00452", nombre: "Ana Ruiz", centro: "CB-1", division: "4105" },
@@ -21,6 +21,9 @@ describe("pólizas: cuenta del deudor", () => {
       ["CIE-1", "00452", "Deudor Ana Ruiz", "A", 0, 200],
     ])
     expect(JSON.stringify(l)).not.toContain("uuid-largo")
+    // Clave de proveedor: Z + número de empleado a 5 dígitos, en todos los movimientos
+    expect(new Set(l.map(x => x.claveProveedor))).toEqual(new Set(["Z00452"]))
+    expect([claveProveedor("3062"), claveProveedor("03062"), claveProveedor(" 7 "), claveProveedor(""), claveProveedor(null)]).toEqual(["Z03062", "Z03062", "Z00007", "", ""])
   })
   it("marca SIN-NUMERO cuando al usuario le falta el número de empleado", () => {
     const l = generarPolizas([sol({ id: "ANT-2", tipo: "anticipo", usuario: "uuid-largo-2", monto: 500, status: "liberado" })] as any, usuarios, centros, [], filtros)

@@ -108,11 +108,11 @@ export default function ContadorPolizasPage() {
   const nombreDe = (id: string | null) => usuarios.find(u => u.id === id)?.nombre || null
 
   const exportarCSV = () => {
-    const headers = ["Póliza","Folio","Fecha","Centro","División","Cuenta","Nombre Cuenta","T/D","Debe","Haber","Concepto","Proveedor","Capturada","Documento SAP"]
+    const headers = ["Póliza","Folio","Fecha","Centro","División","Cuenta","Nombre Cuenta","T/D","Debe","Haber","Concepto","Proveedor","Clave proveedor","Capturada","Documento SAP"]
     const rows = polizas.flatMap(p => p.movs.map((l: PolizaLinea) => [
       l.poliza, l.folio, l.fecha, l.centro, l.division,
       l.cuenta, l.nombreCuenta, l.tipo === "C" ? "Cargo" : "Abono",
-      l.debe || "", l.haber || "", l.concepto, l.proveedor,
+      l.debe || "", l.haber || "", l.concepto, l.proveedor, l.claveProveedor,
       capturas[l.folio] ? "Sí" : "No", capturas[l.folio]?.doc || "",
     ]))
     const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(",")).join("\n")
@@ -216,7 +216,7 @@ export default function ContadorPolizasPage() {
                     {p.ref}
                   </span>
                   <span className="mono" style={{ fontSize: 11, color: "var(--text-3)" }}>{p.folio}</span>
-                  <span style={{ fontSize: 12, flex: 1 }}>{p.fecha}</span>
+                  <span style={{ fontSize: 12, flex: 1 }}>{p.fecha}{p.movs[0]?.proveedor && <span style={{ color: "var(--text-2)" }}> · {p.movs[0].proveedor}{p.movs[0].claveProveedor && <span className="mono" style={{ marginLeft: 6, fontWeight: 600 }}>{p.movs[0].claveProveedor}</span>}</span>}</span>
                   <span style={{ fontWeight: 600 }}>{fmtMXN(p.debe)}</span>
                   <span style={{ fontSize: 10, padding: "2px 8px", borderRadius: 10, fontWeight: 600,
                     background: cuadrada ? "var(--success-soft)" : "var(--danger-soft)",
