@@ -168,7 +168,7 @@ const Reglas = {
     if (CATALOGOS.includes(t)) return c.esAdmin
     if (t === "solicitudes") {
       // Los sellos de los recordatorios solo los pone el servidor
-      if (r.alerta_1_at || r.alerta_2_at) return false
+      if (r.alerta_1_at || r.alerta_2_at || r.alerta_pend_at) return false
       if (r.origen === "excedente") return reembolsoDeExcedenteValido(c, r)
       // Una comprobación puede nacer como borrador: se guarda el avance y se envía después
       const borrador = r.status === "borrador" && r.tipo === "comprobacion"
@@ -224,6 +224,7 @@ const Reglas = {
       if (antes.status === "borrador" && (antes.usuario_id !== c.uid || !["borrador", "solicitado"].includes(despues.status) || despues.tipo !== antes.tipo)) return false
       if (antes.status !== "borrador" && despues.status === "borrador") return false
       // Los sellos de los recordatorios solo los pone el servidor
+      if ((despues.alerta_pend_at ?? null) !== (antes.alerta_pend_at ?? null)) return false
       if ((despues.alerta_1_at ?? null) !== (antes.alerta_1_at ?? null) || (despues.alerta_2_at ?? null) !== (antes.alerta_2_at ?? null)) return false
       // El vínculo de un reembolso por excedente no se toca, y el importe a favor no puede subir
       if ((despues.origen ?? null) !== (antes.origen ?? null) || (despues.excedente_de ?? null) !== (antes.excedente_de ?? null)) return false

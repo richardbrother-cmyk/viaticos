@@ -43,7 +43,7 @@ export function CapturaSap({ anio }: { anio: number }) {
   const filas = useMemo<Fila[]>(() => {
     if (!loaded || loading) return []
     const fechaDe = new Map(solicitudes.map(s => [s.id, s.fecha]))
-    return (["anticipos", "gastos"] as GrupoPoliza[]).flatMap(grupo =>
+    return (["gastos"] as GrupoPoliza[]).flatMap(grupo =>
       agruparPorPoliza(generarPolizas(solicitudes, usuarios, centros, catalogoGastos, {
         desde: new Date(anio, 0, 1), hasta: new Date(anio, 11, 31, 23, 59, 59), centro: "todos", grupo,
       })).map(p => {
@@ -87,12 +87,11 @@ export function CapturaSap({ anio }: { anio: number }) {
         <div className="card" style={{ padding: 0, overflow: "auto" }}>
           <div className="card-title" style={{ padding: "14px 16px 6px" }}>Avance por mes</div>
           <table className="t">
-            <thead><tr><th>Mes</th><th className="num">Anticipos</th><th className="num">Comprob. y reemb.</th><th className="num">Avance</th></tr></thead>
+            <thead><tr><th>Mes</th><th className="num">Comprob. y reemb.</th><th className="num">Avance</th></tr></thead>
             <tbody>
               {porMes.map(m => (
                 <tr key={m.mes}>
                   <td style={{ fontWeight: 500 }}>{m.mes}</td>
-                  <td className="num">{m.anticipos.total ? `${m.anticipos.cap} de ${m.anticipos.total}` : "—"}</td>
                   <td className="num">{m.gastos.total ? `${m.gastos.cap} de ${m.gastos.total}` : "—"}</td>
                   <td className="num"><span style={{ fontWeight: 600, color: m.cap === m.total ? "var(--success)" : m.cap ? "var(--warn)" : "var(--danger)" }}>{pct(m.cap, m.total)}</span></td>
                 </tr>

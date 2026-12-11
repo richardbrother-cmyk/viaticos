@@ -58,8 +58,9 @@ export default function ContadorPolizasPage() {
   const [centro, setCentro] = useState("todos")
   const [division, setDivision] = useState("todas")
   const divisiones = useMemo(() => Array.from(new Set(usuarios.map(u => u.division).filter(Boolean) as string[])).sort(), [usuarios])
-  // Las pólizas se capturan por separado: anticipos por un lado, gastos con factura por otro
-  const [grupo, setGrupo] = useState<GrupoPoliza>("anticipos")
+  // Solo se muestran las pólizas de gasto (comprobaciones y reembolsos); los anticipos y sus
+  // reintegros son movimientos de Deudor contra Bancos y no se capturan desde aquí
+  const grupo: GrupoPoliza = "gastos"
 
   useEffect(() => {
     const sb = createClient()
@@ -118,7 +119,7 @@ export default function ContadorPolizasPage() {
     const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(",")).join("\n")
     const a = document.createElement("a")
     a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }))
-    a.download = `polizas_${grupo === "anticipos" ? "anticipos" : "comprobaciones_reembolsos"}_${fechaIni}_${fechaFin}.csv`
+    a.download = `polizas_comprobaciones_reembolsos_${fechaIni}_${fechaFin}.csv`
     a.click()
   }
 
@@ -169,16 +170,6 @@ export default function ContadorPolizasPage() {
               <option value="capturadas">Capturadas · {nCapturadas}</option>
             </select>
           </div>
-          <div>
-            <label style={{ fontSize: 11, color: "var(--text-3)", display: "block", marginBottom: 4 }}>Tipo de póliza</label>
-            <div className="segmented" role="group" aria-label="Tipo de póliza">
-              {([["anticipos", "Anticipos"], ["gastos", "Comprobaciones y reembolsos"]] as [GrupoPoliza, string][]).map(([g, etiqueta]) => (
-                <button key={g} type="button" aria-pressed={grupo === g} onClick={() => { setGrupo(g); setExpanded(null) }}>
-                  {etiqueta}{loaded && !loadingData ? ` · ${porGrupo[g].length}` : ""}
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
 
@@ -197,7 +188,7 @@ export default function ContadorPolizasPage() {
         <SkeletonList rows={5}/>
       ) : polizas.length === 0 ? (
         <div className="card" style={{ padding: 40, textAlign: "center", color: "var(--text-3)" }}>
-          Sin pólizas{filtroCaptura === "pendientes" ? " pendientes" : filtroCaptura === "capturadas" ? " capturadas" : ""} de {grupo === "anticipos" ? "anticipos" : "comprobaciones y reembolsos"} en el período seleccionado
+          Sin pólizas{filtroCaptura === "pendientes" ? " pendientes" : filtroCaptura === "capturadas" ? " capturadas" : ""} de comprobaciones y reembolsos en el período seleccionado
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

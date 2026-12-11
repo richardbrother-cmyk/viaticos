@@ -87,7 +87,7 @@ export function calcularExcedente(totalFacturas: number, saldoAnticipo: number, 
 
 export interface DefAjuste { defecto: string; etiqueta: string; unidad: string; min: number; max: number; descripcion: string }
 
-export const AJUSTES: Record<"tolerancia_comprobacion_pct" | "alerta_anticipo_dias_1" | "alerta_anticipo_dias_2" | "dias_max_factura", DefAjuste> = {
+export const AJUSTES: Record<"tolerancia_comprobacion_pct" | "alerta_anticipo_dias_1" | "alerta_anticipo_dias_2" | "alerta_autorizacion_dias" | "dias_max_factura", DefAjuste> = {
   tolerancia_comprobacion_pct: {
     defecto: String(TOLERANCIA_PCT_DEFECTO), etiqueta: "Tolerancia al comprobar de más", unidad: "%", min: 0, max: 100,
     descripcion: "Porcentaje del anticipo que se reembolsa cuando la comprobación lo rebasa. Lo que pase de ahí corre por cuenta del colaborador. Con 0 no se reembolsa ningún excedente",
@@ -99,6 +99,10 @@ export const AJUSTES: Record<"tolerancia_comprobacion_pct" | "alerta_anticipo_di
   alerta_anticipo_dias_2: {
     defecto: "20", etiqueta: "Segundo aviso de anticipo sin comprobar", unidad: "días", min: 0, max: 365,
     descripcion: "Días después de liberado el anticipo en que se manda el segundo correo de recordatorio. Con 0 no se manda",
+  },
+  alerta_autorizacion_dias: {
+    defecto: "5", etiqueta: "Aviso de solicitudes detenidas", unidad: "días", min: 0, max: 365,
+    descripcion: "Días que una solicitud puede esperar a que la autoricen, validen o paguen antes de mandarle un recordatorio a quien le toca. Se repite cada tantos días mientras siga detenida. Con 0 no se manda",
   },
   dias_max_factura: {
     defecto: "30", etiqueta: "Antigüedad máxima de una factura", unidad: "días", min: 1, max: 365,

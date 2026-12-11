@@ -3,7 +3,7 @@ import { despachar, soloLectura, type Peticion } from "../server/core/actions"
 import { parseSelect } from "../server/core/engine"
 import { MemoryStore, datosDemo, plataformaDemo, type Correo } from "../server/mock/memory"
 import { SheetsStore } from "../server/gas/sheets"
-import { recordatoriosAnticipos } from "../server/core/recordatorios"
+import { recordatoriosAnticipos, recordatoriosPendientes } from "../server/core/recordatorios"
 import { LibroFalso } from "./hoja-falsa"
 
 let store: MemoryStore, correos: Correo[], quien: string, archivos: Record<string, any>
@@ -125,7 +125,7 @@ describe("reglas de acceso (equivalentes al RLS original)", () => {
     expect(q({ table: "cuentas_contables", op: "insert", values: nueva }).error).toBeNull()
     expect(q({ table: "ajustes", op: "upsert", values: { clave: "dias_max_factura", valor: "45" } }).error).toBeNull()
     expect(q({ table: "ajustes", op: "upsert", values: { clave: "nuevo", valor: "1" } }).error).toBeNull()
-    expect(store.rows("ajustes").map(a => a.valor)).toEqual(["10", "7", "20", "45", "1"])
+    expect(store.rows("ajustes").map(a => a.valor)).toEqual(["10", "7", "20", "5", "45", "1"])
     q({ table: "usuarios", op: "update", values: { rol: "demo" }, filters: [eq("id", "contador")] })
     como("contador")
     expect(q({ table: "usuarios", op: "update", values: { rol: "admin" }, filters: [eq("id", "usuario")] }).error).toBeTruthy()
@@ -691,5 +691,46 @@ describe("cambio de número de una cuenta contable", () => {
     expect(cat.map(x => [x.cuenta, x.nombre])).toEqual([["6122900001", "Pasajes Nacionales"]])
     expect(store.rows("comprobantes_cfdi").filter(x => x.cuenta === "6122900001").every(x => x.nombre_cuenta === "Pasajes Nacionales")).toBe(true)
     expect(() => llamar("cambiarCuenta", { de: "0000", a: "1" })).toThrow(/no está en el catálogo/)
+  })
+})
+
+describe("recordatorios de solicitudes detenidas", () => {
+  const plat = () => plataformaDemo({ store, email: () => quien, correos, archivos })
+  const ahora = () => plat().now().getTime()
+  /** Deja la solicitud esperando desde hace `dias` días. */
+  const atrasar = (id: string, dias: number) => {
+    const t = new Date(ahora() - dias * 86400000 - 3600000).toISOString()
+    store.rows("bitacora").forEach(b => { if (b.solicitud_id === id) b.ts = t })
+    store.rows("solicitudes").find(s => s.id === id)!.fecha = t
+  }
+  it("avisa a quien le toca cada paso a los 5 días, no repite al día siguiente y vuelve a avisar 5 días después", () => {
+    expect(recordatoriosPendientes(plat())).toMatchObject({ solicitudes: 0, correos: 0, dias: 5 })
+    atrasar("ANT-2026-1001", 6) // por autorizar → su gerente
+    atrasar("ANT-2026-1004", 9) // por pagar → tesorería
+    atrasar("ANT-2026-1003", 3) // por validar, pero aún no cumple 5 días
+    expect(recordatoriosPendientes(plat(), { simular: true })).toMatchObject({ solicitudes: 2, correos: 0 })
+    expect(correos).toHaveLength(0)
+    const r = recordatoriosPendientes(plat())
+    expect(r).toMatchObject({ solicitudes: 2, pendientes: 0 })
+    const alGerente = correos.find(c => c.to === "gerente@demo.test")!
+    expect(alGerente.subject).toBe("Viáticos Zapata · Tienes una solicitud detenida desde hace 6 días")
+    expect(alGerente.text).toMatch(/ANT-2026-1001 · Anticipo de Úrsula Usuario .* por autorizar desde hace 6 días/)
+    expect(correos.some(c => /ANT-2026-1004.*por pagar desde hace 9 días/.test(c.text))).toBe(true)
+    expect(correos.some(c => /ANT-2026-1003/.test(c.text))).toBe(false)
+    expect(store.rows("notificaciones").some(n => n.usuario_id === "gerente" && /detenida/.test(n.titulo))).toBe(true)
+    const enviados = correos.length
+    expect(recordatoriosPendientes(plat())).toMatchObject({ solicitudes: 0, correos: 0 })
+    // Cinco días después sigue sin autorizar: se repite
+    const s = store.rows("solicitudes").find(x => x.id === "ANT-2026-1001")!
+    s.alerta_pend_at = new Date(ahora() - 5 * 86400000).toISOString()
+    expect(recordatoriosPendientes(plat())).toMatchObject({ solicitudes: 1, correos: 1 })
+    expect(correos).toHaveLength(enviados + 1)
+  })
+  it("con 0 días queda desactivado, y nadie pone el sello a mano", () => {
+    atrasar("ANT-2026-1001", 30)
+    store.rows("ajustes").find(x => x.clave === "alerta_autorizacion_dias")!.valor = "0"
+    expect(recordatoriosPendientes(plat())).toMatchObject({ solicitudes: 0, dias: 0 })
+    como("gerente")
+    expect(q({ table: "solicitudes", op: "update", values: { alerta_pend_at: "2026-01-01" }, filters: [eq("id", "ANT-2026-1001")], returning: true }).error).toBeTruthy()
   })
 })

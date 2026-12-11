@@ -5,7 +5,7 @@ import { Ctx, ejecutar, type Consulta } from "./engine"
 import type { Platform } from "./platform"
 import type { Row } from "./schema"
 import { importarUsuarios, importarSaldos } from "./importar"
-import { recordatoriosAnticipos } from "./recordatorios"
+import { recordatoriosAnticipos, recordatoriosPendientes } from "./recordatorios"
 
 const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"]
 const EXT_PERMITIDAS = /\.(xml|pdf|png|jpe?g|webp|heic|heif|gif)$/i
@@ -302,7 +302,10 @@ function avisar(c: Ctx, a: { userIds: string[]; title: string; body: string; pat
 function recordatorios(c: Ctx, a: { enviar?: boolean }) {
   exigir(c)
   if (c.real?.rol !== "admin") throw new ErrorAccion("Solo administración puede enviar los recordatorios")
-  return recordatoriosAnticipos(c.p, { simular: !a.enviar })
+  const r = recordatoriosAnticipos(c.p, { simular: !a.enviar })
+  const detenidas = recordatoriosPendientes(c.p, { simular: !a.enviar })
+  if (a.enviar) { c.invalidar("solicitudes"); c.invalidar("notificaciones") }
+  return { ...r, detenidas }
 }
 
 // ── Validación de CFDI ante el SAT ───────────────────────────────────────────

@@ -112,6 +112,7 @@ var App = (() => {
         excedente_de: "s",
         alerta_1_at: "s",
         alerta_2_at: "s",
+        alerta_pend_at: "s",
         fecha_salida: "s",
         fecha_regreso: "s",
         fecha: "s",
@@ -248,6 +249,10 @@ var App = (() => {
     const alcance = divisionesDe(admin);
     return alcance.length === 0 || alcance.includes(String(division ?? "").trim());
   }
+  function adminsPara(admins, division) {
+    const cubren = admins.filter((a) => adminCubre(a, division));
+    return cubren.length ? cubren : admins;
+  }
   var TOLERANCIA_PCT_DEFECTO = 10;
   function leerToleranciaPct(valor) {
     const n = parseFloat(String(valor ?? ""));
@@ -277,6 +282,14 @@ var App = (() => {
       min: 0,
       max: 365,
       descripcion: "D\xEDas despu\xE9s de liberado el anticipo en que se manda el segundo correo de recordatorio. Con 0 no se manda"
+    },
+    alerta_autorizacion_dias: {
+      defecto: "5",
+      etiqueta: "Aviso de solicitudes detenidas",
+      unidad: "d\xEDas",
+      min: 0,
+      max: 365,
+      descripcion: "D\xEDas que una solicitud puede esperar a que la autoricen, validen o paguen antes de mandarle un recordatorio a quien le toca. Se repite cada tantos d\xEDas mientras siga detenida. Con 0 no se manda"
     },
     dias_max_factura: {
       defecto: "30",
@@ -462,7 +475,7 @@ var App = (() => {
       if (t === "ajustes" && c.esAdmin) ajusteValido(r);
       if (CATALOGOS.includes(t)) return c.esAdmin;
       if (t === "solicitudes") {
-        if (r.alerta_1_at || r.alerta_2_at) return false;
+        if (r.alerta_1_at || r.alerta_2_at || r.alerta_pend_at) return false;
         if (r.origen === "excedente") return reembolsoDeExcedenteValido(c, r);
         const borrador = r.status === "borrador" && r.tipo === "comprobacion";
         if (r.usuario_id !== c.uid || r.status !== "solicitado" && !borrador) return false;
@@ -509,6 +522,7 @@ var App = (() => {
         if (despues.id !== antes.id || despues.usuario_id !== antes.usuario_id) return false;
         if (antes.status === "borrador" && (antes.usuario_id !== c.uid || !["borrador", "solicitado"].includes(despues.status) || despues.tipo !== antes.tipo)) return false;
         if (antes.status !== "borrador" && despues.status === "borrador") return false;
+        if ((despues.alerta_pend_at ?? null) !== (antes.alerta_pend_at ?? null)) return false;
         if ((despues.alerta_1_at ?? null) !== (antes.alerta_1_at ?? null) || (despues.alerta_2_at ?? null) !== (antes.alerta_2_at ?? null)) return false;
         if ((despues.origen ?? null) !== (antes.origen ?? null) || (despues.excedente_de ?? null) !== (antes.excedente_de ?? null)) return false;
         if ((parseFloat(String(despues.excedente_a_favor ?? 0)) || 0) > (parseFloat(String(antes.excedente_a_favor ?? 0)) || 0) + 0.01) excedenteDentroDelTope(c, despues);
@@ -1223,6 +1237,117 @@ Abrir en la app: ${enlace}`,
     if (avisos.length) store.insert("notificaciones", avisos);
     return res;
   }
+  var PASO = { solicitado: "por autorizar", autorizado: "por validar", validado: "por pagar" };
+  var TIPO = { anticipo: "Anticipo", comprobacion: "Comprobaci\xF3n", reembolso: "Reembolso" };
+  function recordatoriosPendientes(p, o = {}) {
+    const store = p.store, ahora = p.now();
+    const dias = leerDiasAlerta(store.rows("ajustes").find((a) => a.clave === "alerta_autorizacion_dias")?.valor, AJUSTES.alerta_autorizacion_dias.defecto);
+    const res = { solicitudes: 0, personas: 0, correos: 0, sinCorreo: 0, pendientes: 0, dias, motivos: [] };
+    if (!dias) return res;
+    const solicitudes = store.rows("solicitudes");
+    const lista = store.rows("usuarios"), usuarios = new Map(lista.map((u) => [String(u.id), u]));
+    const activos = lista.filter((u) => u.activo !== false);
+    const admins = activos.filter((u) => u.rol === "admin"), tesoreria = activos.filter((u) => u.rol === "tesoreria");
+    const ultimo = /* @__PURE__ */ new Map();
+    for (const b of store.rows("bitacora")) {
+      const t = new Date(String(b.ts)).getTime();
+      if (Number.isFinite(t) && t > (ultimo.get(String(b.solicitud_id)) || 0)) ultimo.set(String(b.solicitud_id), t);
+    }
+    const porPersona = /* @__PURE__ */ new Map();
+    const tocadas = /* @__PURE__ */ new Set();
+    solicitudes.forEach((s, idx) => {
+      if (!PASO[String(s.status)]) return;
+      const desde = ultimo.get(String(s.id)) || new Date(String(s.fecha || s.created_at)).getTime();
+      if (!Number.isFinite(desde)) return;
+      const espera = Math.floor((ahora.getTime() - desde) / DIA);
+      if (espera < dias) return;
+      const sello = s.alerta_pend_at ? new Date(String(s.alerta_pend_at)).getTime() : 0;
+      if (sello > desde && ahora.getTime() - sello < dias * DIA - DIA / 2) return;
+      const dueno = usuarios.get(String(s.usuario_id));
+      let responsables;
+      if (s.status === "validado") responsables = adminsPara(tesoreria, dueno?.division);
+      else {
+        const g = dueno?.gerente_id ? usuarios.get(String(dueno.gerente_id)) : void 0;
+        const gerenteValido = g && g.activo !== false && g.id !== dueno?.administrado_por && g.id !== s.usuario_id;
+        responsables = s.status === "solicitado" && gerenteValido ? [g] : adminsPara(admins, dueno?.division).filter((a) => a.id !== s.usuario_id);
+      }
+      if (!responsables.length) return;
+      res.solicitudes++;
+      tocadas.add(idx);
+      for (const r of responsables) {
+        const k = String(r.id);
+        if (!porPersona.has(k)) porPersona.set(k, []);
+        porPersona.get(k).push({ idx, s, dias: espera, dueno });
+      }
+    });
+    res.personas = porPersona.size;
+    const avisadas = /* @__PURE__ */ new Set(), avisos = [];
+    const selloNuevo = ahora.toISOString();
+    let sinCuota = false;
+    porPersona.forEach((items, uid) => {
+      const u = usuarios.get(uid);
+      const puedeRecibir = !!u.correo && u.notif_correo !== false;
+      if (!puedeRecibir) res.sinCorreo++;
+      if (o.simular) return;
+      if (sinCuota) return;
+      items.sort((a, b) => b.dias - a.dias);
+      const uno = items.length === 1;
+      const titulo = uno ? `Tienes una solicitud detenida desde hace ${items[0].dias} d\xEDas` : `Tienes ${items.length} solicitudes detenidas, la m\xE1s antigua desde hace ${items[0].dias} d\xEDas`;
+      const ruta = items.every((x) => x.s.status === "validado") ? "/tesoreria" : items.every((x) => x.s.status === "autorizado") ? "/admin/validar" : "/gerente";
+      if (puedeRecibir) {
+        if (p.mailQuota() <= 0) {
+          sinCuota = true;
+          res.motivos.push("Se agot\xF3 la cuota diaria de correo de Google; los avisos restantes salen en la siguiente corrida");
+          return;
+        }
+        const enlace = `${p.appUrl()}?p=${encodeURIComponent(uno ? `/solicitudes/${items[0].s.id}` : ruta)}`;
+        const renglon = (x) => `${x.s.id} \xB7 ${TIPO[String(x.s.tipo)] || x.s.tipo} de ${x.dueno?.nombre || "\u2014"} \xB7 ${mxn(num(x.s.monto))} \xB7 ${PASO[String(x.s.status)]} desde hace ${x.dias} d\xEDas`;
+        const intro = `${uno ? "Esta solicitud espera" : "Estas solicitudes esperan"} tu respuesta desde hace ${dias} d\xEDas o m\xE1s. Quien la pidi\xF3 no puede avanzar hasta que la atiendas.`;
+        try {
+          p.sendMail({
+            to: u.correo,
+            subject: `Vi\xE1ticos Zapata \xB7 ${titulo}`,
+            text: `${titulo}
+
+${intro}
+
+${items.map((x) => "- " + renglon(x)).join("\n")}
+
+Abrir en la app: ${enlace}`,
+            html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#1d1d1f">
+<h2 style="font-size:18px;margin:0 0 12px">${esc(titulo)}</h2>
+<p style="font-size:14px;line-height:1.5;margin:0 0 12px">${esc(intro)}</p>
+<ul style="font-size:14px;line-height:1.6;margin:0 0 20px;padding-left:20px">${items.map((x) => `<li>${esc(renglon(x))}</li>`).join("")}</ul>
+<p style="margin:0 0 24px"><a href="${esc(enlace)}" style="background:#0b8f78;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:bold">Abrir en la app</a></p>
+<p style="font-size:12px;color:#6e6e73;margin:0">Recordatorio autom\xE1tico del sistema de vi\xE1ticos.</p>
+</div>`
+          });
+          res.correos++;
+        } catch (e) {
+          res.motivos.push(`${u.correo}: ${e?.message || e}`);
+          return;
+        }
+      }
+      for (const x of items) {
+        avisadas.add(x.idx);
+        avisos.push({
+          id: p.uuid(),
+          usuario_id: u.id,
+          tipo: "recordatorio",
+          leida: false,
+          titulo: `Solicitud detenida \xB7 ${PASO[String(x.s.status)]}`,
+          cuerpo: `${x.s.id} de ${x.dueno?.nombre || "\u2014"} (${mxn(num(x.s.monto))}) espera desde hace ${x.dias} d\xEDas.`,
+          solicitud_id: x.s.id,
+          ref_id: x.s.id,
+          created_at: selloNuevo
+        });
+      }
+    });
+    if (!o.simular) res.pendientes = [...tocadas].filter((i) => !avisadas.has(i)).length;
+    if (avisadas.size) store.update("solicitudes", [...avisadas].map((idx) => ({ idx, fila: { ...solicitudes[idx], alerta_pend_at: selloNuevo } })));
+    if (avisos.length) store.insert("notificaciones", avisos);
+    return res;
+  }
 
   // server/core/actions.ts
   var ROLES2 = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"];
@@ -1505,7 +1630,13 @@ Enviado por ${c.yo.nombre}.`,
   function recordatorios(c, a) {
     exigir(c);
     if (c.real?.rol !== "admin") throw new ErrorAccion("Solo administraci\xF3n puede enviar los recordatorios");
-    return recordatoriosAnticipos(c.p, { simular: !a.enviar });
+    const r = recordatoriosAnticipos(c.p, { simular: !a.enviar });
+    const detenidas = recordatoriosPendientes(c.p, { simular: !a.enviar });
+    if (a.enviar) {
+      c.invalidar("solicitudes");
+      c.invalidar("notificaciones");
+    }
+    return { ...r, detenidas };
   }
   var RFC_RE = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/;
   var UUID_RE = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
@@ -1895,10 +2026,13 @@ Enviado por ${c.yo.nombre}.`,
     const candado = LockService.getScriptLock();
     candado.waitLock(3e4);
     try {
-      const r = recordatoriosAnticipos(plataforma());
+      const pl = plataforma();
+      const r = recordatoriosAnticipos(pl);
+      const detenidas = recordatoriosPendientes(pl);
       SpreadsheetApp.flush();
       console.log("Recordatorios de anticipos: " + JSON.stringify(r));
-      return r;
+      console.log("Recordatorios de solicitudes detenidas: " + JSON.stringify(detenidas));
+      return { ...r, detenidas };
     } finally {
       candado.releaseLock();
     }

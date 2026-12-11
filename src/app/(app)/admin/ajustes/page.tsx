@@ -8,7 +8,8 @@ import { Toast } from "@/components/ui/Toast"
 import { Skeleton } from "@/components/ui/Skeleton"
 
 interface Ajuste { clave: string; valor: string; descripcion?: string }
-interface Resumen { anticipos: number; personas: number; correos: number; sinCorreo: number; pendientes: number; dias1: number; dias2: number; motivos: string[] }
+interface Resumen { anticipos: number; personas: number; correos: number; sinCorreo: number; pendientes: number; dias1: number; dias2: number; motivos: string[]
+  detenidas?: { solicitudes: number; personas: number; correos: number; sinCorreo: number; pendientes: number; dias: number; motivos: string[] } }
 const CONOCIDOS = AJUSTES as Record<string, DefAjuste>
 
 const orden = (clave: string) => { const i = Object.keys(CONOCIDOS).indexOf(clave); return i < 0 ? 99 : i }
@@ -40,9 +41,11 @@ export default function AjustesPage() {
     setEnviando(true)
     try {
       const r = await llamar<Resumen>("recordatorios", { enviar: true })
-      avisar(r.correos
-        ? `✓ ${r.correos} ${r.correos === 1 ? "correo enviado" : "correos enviados"}${r.pendientes ? ` · ${r.pendientes} quedaron para mañana` : ""}`
-        : r.motivos[0] ? `⚠ ${r.motivos[0]}` : "No había recordatorios por enviar")
+      const correos = r.correos + (r.detenidas?.correos || 0), quedan = r.pendientes + (r.detenidas?.pendientes || 0)
+      const motivo = r.motivos[0] || r.detenidas?.motivos[0]
+      avisar(correos
+        ? `✓ ${correos} ${correos === 1 ? "correo enviado" : "correos enviados"}${quedan ? ` · ${quedan} quedaron para mañana` : ""}`
+        : motivo ? `⚠ ${motivo}` : "No había recordatorios por enviar")
     } catch (e) { avisar(`⚠ ${(e as Error).message}`) }
     await revisar()
     setEnviando(false)
@@ -62,7 +65,7 @@ export default function AjustesPage() {
     clearAjustesCache()
     setSaving(false)
     avisar(error ? `⚠ ${error.message}` : `✓ ${CONOCIDOS[clave]?.etiqueta || clave} actualizado`)
-    if (!error && clave.startsWith("alerta_anticipo")) revisar()
+    if (!error && clave.startsWith("alerta_")) revisar()
   }
 
   const update = (clave: string, valor: string) => {
@@ -134,9 +137,22 @@ export default function AjustesPage() {
                   : resumen.anticipos === 0 ? "Hoy no hay avisos por enviar."
                   : `Hoy ${resumen.anticipos === 1 ? "hay 1 anticipo" : `hay ${resumen.anticipos} anticipos`} con aviso por enviar, de ${resumen.personas === 1 ? "1 persona" : `${resumen.personas} personas`}${resumen.sinCorreo ? ` (${resumen.sinCorreo} sin correo a dónde avisar)` : ""}.`}
               </div>
-              <button className="btn" disabled={enviando || !resumen?.anticipos} onClick={enviarAhora}>
+              <button className="btn" disabled={enviando || !(resumen?.anticipos || resumen?.detenidas?.solicitudes)} onClick={enviarAhora}>
                 {enviando ? "Enviando…" : "Enviar ahora"}
               </button>
+            </div>
+            <div style={{borderTop:"1px solid var(--border)",marginTop:14,paddingTop:14}}>
+              <div style={{fontWeight:600,fontSize:14,marginBottom:4}}>Recordatorios de solicitudes detenidas</div>
+              <div style={{fontSize:12,color:"var(--text-3)",marginBottom:8,lineHeight:1.5}}>
+                A quien le toca autorizar (gerente), validar (administración) o pagar (tesorería) se le avisa cuando una solicitud
+                lleva esperando los días configurados, y se le repite cada tantos días mientras siga detenida. Salen junto con los anteriores.
+              </div>
+              <div style={{fontSize:13}}>
+                {!resumen?.detenidas ? "Sin información de avisos pendientes."
+                  : !resumen.detenidas.dias ? "El aviso está desactivado."
+                  : resumen.detenidas.solicitudes === 0 ? `Hoy no hay solicitudes con ${resumen.detenidas.dias} días o más de espera por avisar.`
+                  : `Hoy ${resumen.detenidas.solicitudes === 1 ? "hay 1 solicitud detenida" : `hay ${resumen.detenidas.solicitudes} solicitudes detenidas`} por avisar, a ${resumen.detenidas.personas === 1 ? "1 persona" : `${resumen.detenidas.personas} personas`}${resumen.detenidas.sinCorreo ? ` (${resumen.detenidas.sinCorreo} sin correo: solo les llega el aviso en la app)` : ""}.`}
+              </div>
             </div>
           </div>
         </div>
