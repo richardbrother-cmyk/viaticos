@@ -4,7 +4,6 @@
 import { fmtFecha, getBancosAccount } from "@/lib/format"
 import type { Solicitud, CuentaContable, Usuario, Centro, PolizaLinea } from "@/types"
 
-const PROVEEDOR_UNICO = "6000000"
 
 /**
  * Las pólizas se capturan en dos tandas:
@@ -102,7 +101,7 @@ export function generarPolizas(
           concepto: `Cancelación deudor por reintegro · ${s.anticipoRef || s.id}`,
           proveedor: u.nombre, usuario: u.nombre, ref: s.id, _archivos: archivos })
       } else {
-        // Normal: Gastos vs Proveedor Único
+        // Normal: gastos contra el deudor (número de empleado y nombre de quien comprueba)
         const items = s.cfdi && s.cfdi.length > 0
           ? s.cfdi.map(cf => ({ cuenta: cf.cuenta, desc: cf.concepto || cf.emisor || "", monto: cf.total || 0,
               uuid: cf.uuid, emisor: cf.emisor, archivoUrl: cf.archivoUrl }))
@@ -149,7 +148,7 @@ export function generarPolizas(
 
         const totalItems = Math.round((items.reduce((a, it) => a + Math.max(0, it.monto), 0) - noReconocido) * 100) / 100
         if (totalItems > 0) {
-          lineas.push({ ...base, division, cuenta: PROVEEDOR_UNICO, nombreCuenta: "Proveedor único",
+          lineas.push({ ...base, division, cuenta: cuentaDeudor, nombreCuenta: `Deudor ${u.nombre}`,
             tipo: "A", debe: 0, haber: totalItems,
             concepto: s.concepto, proveedor: u.nombre, usuario: u.nombre,
             ref: s.id, _archivos: archivos })
