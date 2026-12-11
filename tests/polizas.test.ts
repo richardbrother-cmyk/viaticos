@@ -75,6 +75,20 @@ describe("pólizas: excedente y división", () => {
     expect(l[0].concepto).toBe("Peajes · 3 comprobantes · " + l[2].concepto)
     expect(l[1].concepto).toBe("Hotel")
   })
+  it("cuadra los centavos de diferencia contra el anticipo en la cuenta de mayor gasto", () => {
+    const comp = (o: any) => generarPolizas([sol({ id: "CMP-3", tipo: "comprobacion", usuario: "uuid-largo-1", status: "validado", anticipoRef: "ANT-1",
+      cfdi: [{ cuenta: "6001", total: 8000.21, concepto: "Hotel" }, { cuenta: "6002", total: 471, concepto: "Comida" }], ...o })] as any, us, centros, [], filtros)
+      .map(x => [x.cuenta, x.tipo, x.debe, x.haber, x.concepto === "Ajuste por redondeo de centavos"])
+    // Facturas 8,471.21 contra anticipo de 8,471.20: sobra un centavo
+    expect(comp({ monto: 8471.20 })).toEqual([["6001", "C", 8000.21, 0, false], ["6002", "C", 471, 0, false], ["6001", "A", 0, 0.01, true], ["Z00452", "A", 0, 8471.20, false]])
+    // Una comprobación anterior que guardó el centavo como excedente a favor se cuadra igual
+    expect(comp({ monto: 8471.20, excedenteAFavor: 0.01 }).slice(-2)).toEqual([["6001", "A", 0, 0.01, true], ["Z00452", "A", 0, 8471.20, false]])
+    // Faltan 5 centavos: cargo de ajuste y el deudor se cancela completo
+    expect(comp({ monto: 8471.26 }).slice(-2)).toEqual([["6001", "C", 0.05, 0, true], ["Z00452", "A", 0, 8471.26, false]])
+    // Una comprobación parcial o con excedente real no se toca
+    expect(comp({ monto: 8471.21 }).some(x => x[4])).toBe(false)
+    expect(comp({ monto: 8000, excedenteAFavor: 471.21 }).slice(-1)).toEqual([["Z00452", "A", 0, 8471.21, false]])
+  })
   it("el reembolso por excedente no genera póliza propia", () => {
     expect(generarPolizas([sol({ id: "REE-9X", tipo: "reembolso", usuario: "uuid-largo-1", monto: 100, status: "comprobado", excedenteDe: "CMP-1" })] as any, us, centros, [], filtros)).toEqual([])
   })

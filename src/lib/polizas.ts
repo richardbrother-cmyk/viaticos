@@ -1,6 +1,7 @@
 // Pólizas generation logic - extracted from ContadorPolizas
 // This runs server-side or client-side with real DB data
 
+import { CUADRE_CENTAVOS } from "../../server/core/negocio"
 import { fmtFecha, getBancosAccount } from "@/lib/format"
 import type { Solicitud, CuentaContable, Usuario, Centro, PolizaLinea } from "@/types"
 
@@ -146,7 +147,21 @@ export function generarPolizas(
             ref: s.id, _archivos: archivos })
         }
 
-        const totalItems = Math.round((items.reduce((a, it) => a + Math.max(0, it.monto), 0) - noReconocido) * 100) / 100
+        let totalItems = Math.round((items.reduce((a, it) => a + Math.max(0, it.monto), 0) - noReconocido) * 100) / 100
+        // Comprobación de anticipo: lo que se abona al deudor es lo aplicado al anticipo (más el reembolso,
+        // si lo hay). Una diferencia de centavos contra las facturas se cuadra en la cuenta de mayor gasto.
+        if (s.tipo === "comprobacion" && s.anticipoRef && porCuenta.size > 0) {
+          const aFavor = (s.excedenteAFavor || 0) > CUADRE_CENTAVOS ? s.excedenteAFavor || 0 : 0
+          const esperado = Math.round((s.monto + aFavor) * 100) / 100
+          const dif = Math.round((totalItems - esperado) * 100) / 100
+          if (dif !== 0 && Math.abs(dif) <= CUADRE_CENTAVOS) {
+            const cta = [...porCuenta.entries()].reduce((m, e) => (e[1].monto > m[1].monto ? e : m))[0]
+            lineas.push({ ...base, division, cuenta: cta, nombreCuenta: (findCuenta(cta) || { nombre: cta }).nombre,
+              tipo: dif > 0 ? "A" : "C", debe: dif < 0 ? -dif : 0, haber: dif > 0 ? dif : 0,
+              concepto: "Ajuste por redondeo de centavos", proveedor: u.nombre, usuario: u.nombre, ref: s.id, _archivos: archivos })
+            totalItems = esperado
+          }
+        }
         if (totalItems > 0) {
           lineas.push({ ...base, division, cuenta: cuentaDeudor, nombreCuenta: u.nombre,
             tipo: "A", debe: 0, haber: totalItems,

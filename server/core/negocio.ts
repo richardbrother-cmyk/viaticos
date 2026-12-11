@@ -71,14 +71,22 @@ export interface Excedente {
   /** Parte del excedente que se reembolsa al colaborador. */ aFavor: number
   /** Parte del excedente que no se reconoce. */ noReconocido: number
   /** Gasto que la empresa reconoce: aplicado + aFavor. */ reconocido: number
+  /** Centavos que se cuadraron contra el saldo (facturas − saldo); 0 si no hubo ajuste. */ ajuste: number
 }
+
+/** Diferencia máxima, en pesos, que se cuadra a cero entre las facturas y el saldo del anticipo. */
+export const CUADRE_CENTAVOS = 0.10
 
 export function calcularExcedente(totalFacturas: number, saldoAnticipo: number, montoAnticipo: number, pct: number): Excedente {
   const total = Math.max(0, r2(totalFacturas)), saldo = Math.max(0, r2(saldoAnticipo))
+  // Una diferencia de centavos (hasta 10) contra el saldo se cuadra a cero: el anticipo queda
+  // comprobado completo, sin reembolso ni saldo de centavos por un redondeo de las facturas
+  if (saldo > 0 && total !== saldo && Math.abs(r2(total - saldo)) <= CUADRE_CENTAVOS)
+    return { aplicado: saldo, excedente: 0, tope: r2(Math.max(0, montoAnticipo) * pct / 100), aFavor: 0, noReconocido: 0, reconocido: saldo, ajuste: r2(total - saldo) }
   const aplicado = Math.min(total, saldo), excedente = r2(total - aplicado)
   const tope = r2(Math.max(0, montoAnticipo) * pct / 100)
   const aFavor = Math.min(excedente, tope), noReconocido = r2(excedente - aFavor)
-  return { aplicado, excedente, tope, aFavor, noReconocido, reconocido: r2(aplicado + aFavor) }
+  return { aplicado, excedente, tope, aFavor, noReconocido, reconocido: r2(aplicado + aFavor), ajuste: 0 }
 }
 
 // ── Ajustes del sistema ──────────────────────────────────────────────────────

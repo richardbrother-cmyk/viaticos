@@ -181,7 +181,7 @@ export default function DetallePage() {
               { label: "Saldo por comprobar", value: fmtMXN(parseFloat(s.saldo_pendiente)), color: "var(--warn)" }
             ] : []),
             ...(s.anticipo_ref ? [{ label: "Anticipo de origen", value: s.anticipo_ref }] : []),
-            ...(parseFloat(s.excedente_a_favor) > 0 ? [{ label: "Excedente a favor (reembolso)", value: fmtMXN(parseFloat(s.excedente_a_favor)), color: "var(--accent)" }] : []),
+            ...(parseFloat(s.excedente_a_favor) > 0.10 ? [{ label: "Excedente a favor (reembolso)", value: fmtMXN(parseFloat(s.excedente_a_favor)), color: "var(--accent)" }] : []),
             ...(parseFloat(s.excedente_no_reconocido) > 0 ? [{ label: "No reconocido (a cargo del colaborador)", value: fmtMXN(parseFloat(s.excedente_no_reconocido)), color: "var(--danger)" }] : []),
             ...(s.excedente_de ? [{ label: "Excedente de la comprobación", value: s.excedente_de }] : []),
           ].map(({ label, value, color }) => (
@@ -191,11 +191,11 @@ export default function DetallePage() {
             </div>
           ))}
         </dl>
-        {(parseFloat(s.excedente_a_favor) > 0 || parseFloat(s.excedente_no_reconocido) > 0) && (
+        {(parseFloat(s.excedente_a_favor) > 0.10 || parseFloat(s.excedente_no_reconocido) > 0) && (
           <div className="notice" style={{ marginTop: 16 }}>
             <div>
               <b>Los comprobantes rebasaron el saldo del anticipo.</b>{" "}
-              {parseFloat(s.excedente_a_favor) > 0 && <>Al validarse la comprobación se genera un reembolso de {fmtMXN(parseFloat(s.excedente_a_favor))} a favor del colaborador. </>}
+              {parseFloat(s.excedente_a_favor) > 0.10 && <>Al validarse la comprobación se genera un reembolso de {fmtMXN(parseFloat(s.excedente_a_favor))} a favor del colaborador. </>}
               {parseFloat(s.excedente_no_reconocido) > 0 && <>{fmtMXN(parseFloat(s.excedente_no_reconocido))} rebasan la tolerancia y no se reconocen: corren por cuenta del colaborador.</>}
             </div>
           </div>

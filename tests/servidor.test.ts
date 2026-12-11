@@ -514,6 +514,11 @@ describe("comprobación que rebasa el anticipo", () => {
   it("calcula lo aplicado, lo reembolsable (hasta la tolerancia) y lo no reconocido", async () => {
     const { calcularExcedente, leerToleranciaPct } = await import("../server/core/negocio")
     expect(calcularExcedente(800, 1000, 1000, 10)).toMatchObject({ aplicado: 800, excedente: 0, aFavor: 0, noReconocido: 0 })
+    // Diferencias de hasta 10 centavos contra el saldo se cuadran a cero, hacia arriba o hacia abajo
+    expect(calcularExcedente(8471.21, 8471.20, 8471.20, 10)).toMatchObject({ aplicado: 8471.20, excedente: 0, aFavor: 0, noReconocido: 0, ajuste: 0.01 })
+    expect(calcularExcedente(999.92, 1000, 1000, 10)).toMatchObject({ aplicado: 1000, excedente: 0, aFavor: 0, ajuste: -0.08 })
+    expect(calcularExcedente(1000.11, 1000, 1000, 10)).toMatchObject({ aplicado: 1000, aFavor: 0.11, ajuste: 0 })
+    expect(calcularExcedente(999.89, 1000, 1000, 10)).toMatchObject({ aplicado: 999.89, ajuste: 0 })
     expect(calcularExcedente(1080, 1000, 1000, 10)).toMatchObject({ aplicado: 1000, excedente: 80, aFavor: 80, noReconocido: 0, reconocido: 1080 })
     expect(calcularExcedente(1350, 1000, 1000, 10)).toMatchObject({ aplicado: 1000, excedente: 350, tope: 100, aFavor: 100, noReconocido: 250, reconocido: 1100 })
     // La tolerancia se mide sobre el anticipo completo aunque ya esté comprobado en parte

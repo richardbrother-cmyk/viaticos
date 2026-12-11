@@ -406,6 +406,9 @@ function NuevaComprobacionInner() {
         </div>
       )}
 
+      {exc && exc.ajuste !== 0 && (
+        <div className="field-hint" role="status">Hay una diferencia de {fmtMXN(Math.abs(exc.ajuste))} contra el saldo del anticipo: se cuadra sola y el anticipo queda comprobado completo.</div>
+      )}
       {exc && exc.excedente > 0 && (
         <div className="card" role="status" style={{ borderColor: exc.noReconocido > 0 ? "var(--danger)" : "var(--warn)", display: "grid", gap: 8 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 600 }}>

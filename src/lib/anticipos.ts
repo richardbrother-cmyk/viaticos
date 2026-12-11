@@ -1,3 +1,4 @@
+import { CUADRE_CENTAVOS } from "../../server/core/negocio"
 import { createClient } from "@/lib/supabase/client"
 import { saldoDeAnticipo } from "@/lib/estadoCuenta"
 import { fmtMXN } from "@/lib/format"
@@ -30,7 +31,8 @@ export async function generarReembolsoExcedente(comprobacionId: string): Promise
   const { data: comp } = await sb.from("solicitudes")
     .select("id,tipo,usuario_id,anticipo_ref,excedente_a_favor,centro_id,division").eq("id", comprobacionId).maybeSingle()
   const aFavor = parseFloat(comp?.excedente_a_favor) || 0
-  if (!comp || comp.tipo !== "comprobacion" || aFavor <= 0) return null
+  // Una diferencia de centavos no genera reembolso: se cuadra en la póliza
+  if (!comp || comp.tipo !== "comprobacion" || aFavor <= CUADRE_CENTAVOS) return null
   const { data: ya } = await sb.from("solicitudes").select("id").eq("excedente_de", comprobacionId).limit(1)
   if (ya && ya.length) return ya[0].id
   const id = "REE-" + new Date().getFullYear() + "-" + String(Date.now()).slice(-4) + "X"
