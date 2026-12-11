@@ -243,3 +243,81 @@ export function recordatoriosPendientes(p: Platform, o: { simular?: boolean } = 
   if (avisos.length) store.insert("notificaciones", avisos)
   return res
 }
+
+// ── Pólizas pendientes de capturar en SAP ────────────────────────────────────
+// Martes, viernes y el último día del mes (si cae en domingo, el sábado anterior) se manda a
+// quienes registran pólizas la lista de comprobaciones y reembolsos sin documento de SAP,
+// separada por división.
+
+export interface ResumenPolizas {
+  /** Por qué toca hoy ("martes", "viernes", "cierre de mes"); null si hoy no toca. */ motivo: string | null
+  /** Pólizas sin capturar. */ polizas: number
+  divisiones: number; personas: number; correos: number; motivos: string[]
+}
+
+/** ¿Toca hoy el aviso de pólizas? Devuelve el motivo o null. */
+export function tocaAvisoPolizas(hoy: Date): string | null {
+  const ultimo = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0)
+  // Si el mes termina en domingo, el cierre se adelanta al sábado
+  const cierre = ultimo.getDay() === 0 ? ultimo.getDate() - 1 : ultimo.getDate()
+  if (hoy.getDate() === cierre) return "cierre de mes"
+  return hoy.getDay() === 2 ? "martes" : hoy.getDay() === 5 ? "viernes" : null
+}
+
+export function recordatoriosPolizas(p: Platform, o: { simular?: boolean; forzar?: boolean } = {}): ResumenPolizas {
+  const store = p.store, ahora = p.now()
+  const motivo = tocaAvisoPolizas(ahora)
+  const res: ResumenPolizas = { motivo, polizas: 0, divisiones: 0, personas: 0, correos: 0, motivos: [] }
+  const usuarios = store.rows("usuarios"), porId = new Map(usuarios.map(u => [String(u.id), u] as [string, Row]))
+  // Las mismas que muestra la sección de Pólizas: gasto con factura, ya autorizado, sin documento de SAP
+  const pendientes = store.rows("solicitudes").filter(s =>
+    (s.tipo === "comprobacion" || s.tipo === "reembolso")
+    && !["solicitado", "rechazado", "borrador", "devuelto"].includes(String(s.status))
+    && !String(s.concepto || "").includes("[CIERRE]") && !String(s.notas || "").includes("CIERRE_DEPOSITO")
+    && !s.excedente_de && !String(s.poliza_sap || "").trim())
+  res.polizas = pendientes.length
+  const porDivision = new Map<string, Row[]>()
+  for (const s of pendientes) {
+    const d = String(s.division || porId.get(String(s.usuario_id))?.division || "4105")
+    if (!porDivision.has(d)) porDivision.set(d, [])
+    porDivision.get(d)!.push(s)
+  }
+  res.divisiones = porDivision.size
+  const destinatarios = usuarios.filter(u => u.activo !== false && u.correo && (u.rol === "admin" || u.rol === "contador" || u.acceso_polizas === true))
+  res.personas = destinatarios.length
+  if (o.simular || !pendientes.length || (!motivo && !o.forzar)) return res
+
+  const nombres = new Map(store.rows("divisiones").map(d => [String(d.codigo ?? ""), String(d.nombre || "")] as [string, string]))
+  const t = (s: Row) => new Date(String(s.fecha || s.created_at)).getTime() || 0
+  const grupos = [...porDivision.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, lista]) => ({
+    titulo: `División ${d}${nombres.get(d) ? " · " + nombres.get(d) : ""}`,
+    lista: lista.sort((a, b) => t(a) - t(b)), total: lista.reduce((a, s) => a + num(s.monto), 0),
+  }))
+  const fecha = (s: Row) => { const d = new Date(String(s.fecha || s.created_at)); return Number.isFinite(d.getTime()) ? `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}` : "" }
+  const renglon = (s: Row) => `${s.id} · ${TIPO[String(s.tipo)] || s.tipo} de ${porId.get(String(s.usuario_id))?.nombre || "—"} · ${mxn(num(s.monto))} · ${fecha(s)}`
+  const MAX = 60 // por división; el resto se consulta en la app
+  const titulo = `${res.polizas === 1 ? "Hay 1 póliza pendiente" : `Hay ${res.polizas} pólizas pendientes`} de capturar en SAP${motivo === "cierre de mes" ? " · cierre de mes" : ""}`
+  const intro = "Comprobaciones y reembolsos que todavía no tienen documento de SAP registrado, por división y de la más antigua a la más reciente."
+  const enlace = `${p.appUrl()}?p=${encodeURIComponent("/contador/polizas")}`
+  const texto = grupos.map(g => `${g.titulo} — ${g.lista.length} ${g.lista.length === 1 ? "póliza" : "pólizas"} · ${mxn(g.total)}\n${g.lista.slice(0, MAX).map(s => "- " + renglon(s)).join("\n")}${g.lista.length > MAX ? `\n… y ${g.lista.length - MAX} más` : ""}`).join("\n\n")
+  const html = grupos.map(g => `<h3 style="font-size:15px;margin:18px 0 6px">${esc(g.titulo)} <span style="font-weight:normal;color:#6e6e73">— ${g.lista.length} ${g.lista.length === 1 ? "póliza" : "pólizas"} · ${esc(mxn(g.total))}</span></h3>
+<ul style="font-size:13px;line-height:1.6;margin:0;padding-left:20px">${g.lista.slice(0, MAX).map(s => `<li>${esc(renglon(s))}</li>`).join("")}${g.lista.length > MAX ? `<li>… y ${g.lista.length - MAX} más</li>` : ""}</ul>`).join("")
+  for (const u of destinatarios) {
+    if (p.mailQuota() <= 0) { res.motivos.push("Se agotó la cuota diaria de correo de Google; no se alcanzó a avisar a todos"); break }
+    try {
+      p.sendMail({
+        to: u.correo, subject: `Viáticos Zapata · ${titulo}`,
+        text: `${titulo}\n\n${intro}\n\n${texto}\n\nAbrir Pólizas en la app: ${enlace}`,
+        html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;color:#1d1d1f">
+<h2 style="font-size:18px;margin:0 0 12px">${esc(titulo)}</h2>
+<p style="font-size:14px;line-height:1.5;margin:0 0 8px">${esc(intro)}</p>
+${html}
+<p style="margin:22px 0 24px"><a href="${esc(enlace)}" style="background:#0b8f78;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:bold">Abrir Pólizas</a></p>
+<p style="font-size:12px;color:#6e6e73;margin:0">Recordatorio automático del sistema de viáticos: martes, viernes y cierre de mes.</p>
+</div>`,
+      })
+      res.correos++
+    } catch (e: any) { res.motivos.push(`${u.correo}: ${e?.message || e}`) }
+  }
+  return res
+}

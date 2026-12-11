@@ -38,7 +38,7 @@ export function generarPolizas(
       if (s.saldoInicial) return false // su salida de banco se contabilizó en el sistema anterior
       if (s.status !== "liberado") return false
     } else if (s.tipo === "comprobacion" || s.tipo === "reembolso") {
-      if (s.status === "rechazado" || s.status === "solicitado") return false
+      if (["rechazado", "solicitado", "devuelto", "borrador"].includes(s.status)) return false
     } else return false
     // El reembolso por excedente no lleva póliza propia: su gasto ya va en la comprobación que lo originó
     if (s.excedenteDe) return false

@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/Skeleton"
 
 interface Ajuste { clave: string; valor: string; descripcion?: string }
 interface Resumen { anticipos: number; personas: number; correos: number; sinCorreo: number; pendientes: number; dias1: number; dias2: number; motivos: string[]
+  polizas?: { motivo: string | null; polizas: number; divisiones: number; personas: number; correos: number; motivos: string[] }
   detenidas?: { solicitudes: number; personas: number; correos: number; sinCorreo: number; pendientes: number; dias: number; motivos: string[] } }
 const CONOCIDOS = AJUSTES as Record<string, DefAjuste>
 
@@ -48,6 +49,14 @@ export default function AjustesPage() {
         : motivo ? `⚠ ${motivo}` : "No había recordatorios por enviar")
     } catch (e) { avisar(`⚠ ${(e as Error).message}`) }
     await revisar()
+    setEnviando(false)
+  }
+  const enviarPolizas = async () => {
+    setEnviando(true)
+    try {
+      const r = (await llamar<Resumen>("recordatorios", { enviar: false, polizas: true })).polizas
+      avisar(r?.correos ? `✓ Lista de pólizas enviada a ${r.correos === 1 ? "1 persona" : `${r.correos} personas`}` : r?.motivos[0] ? `⚠ ${r.motivos[0]}` : "No hay pólizas pendientes o nadie a quien avisar")
+    } catch (e) { avisar(`⚠ ${(e as Error).message}`) }
     setEnviando(false)
   }
   const avisar = (m: string) => { setToast(m); setTimeout(()=>setToast(null),4000) }
@@ -152,6 +161,23 @@ export default function AjustesPage() {
                   : !resumen.detenidas.dias ? "El aviso está desactivado."
                   : resumen.detenidas.solicitudes === 0 ? `Hoy no hay solicitudes con ${resumen.detenidas.dias} días o más de espera por avisar.`
                   : `Hoy ${resumen.detenidas.solicitudes === 1 ? "hay 1 solicitud detenida" : `hay ${resumen.detenidas.solicitudes} solicitudes detenidas`} por avisar, a ${resumen.detenidas.personas === 1 ? "1 persona" : `${resumen.detenidas.personas} personas`}${resumen.detenidas.sinCorreo ? ` (${resumen.detenidas.sinCorreo} sin correo: solo les llega el aviso en la app)` : ""}.`}
+              </div>
+            </div>
+            <div style={{borderTop:"1px solid var(--border)",marginTop:14,paddingTop:14}}>
+              <div style={{fontWeight:600,fontSize:14,marginBottom:4}}>Aviso de pólizas pendientes de capturar</div>
+              <div style={{fontSize:12,color:"var(--text-3)",marginBottom:8,lineHeight:1.5}}>
+                Martes, viernes y el último día del mes (si cae en domingo, el sábado anterior) se manda la lista de comprobaciones y
+                reembolsos sin documento de SAP, separada por división, a administración, contadores y quienes tienen acceso a pólizas.
+              </div>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap"}}>
+                <div style={{fontSize:13}}>
+                  {!resumen?.polizas ? "Sin información."
+                    : resumen.polizas.polizas === 0 ? "No hay pólizas pendientes de capturar."
+                    : `${resumen.polizas.polizas === 1 ? "Hay 1 póliza pendiente" : `Hay ${resumen.polizas.polizas} pólizas pendientes`} en ${resumen.polizas.divisiones === 1 ? "1 división" : `${resumen.polizas.divisiones} divisiones`}; la lista le llega a ${resumen.polizas.personas === 1 ? "1 persona" : `${resumen.polizas.personas} personas`}. ${resumen.polizas.motivo ? `Hoy toca envío (${resumen.polizas.motivo}).` : "Hoy no toca envío."}`}
+                </div>
+                <button className="btn" disabled={enviando || !resumen?.polizas?.polizas} onClick={enviarPolizas}>
+                  {enviando ? "Enviando…" : "Enviar ahora"}
+                </button>
               </div>
             </div>
           </div>

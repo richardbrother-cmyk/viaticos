@@ -9,7 +9,7 @@ import type { Platform, HttpReq } from "../core/platform"
 import { SCHEMA } from "../core/schema"
 import { SEMILLA } from "../core/seed"
 import { SheetsStore } from "./sheets"
-import { recordatoriosAnticipos, recordatoriosPendientes } from "../core/recordatorios"
+import { recordatoriosAnticipos, recordatoriosPendientes, recordatoriosPolizas } from "../core/recordatorios"
 
 declare const SpreadsheetApp: any, PropertiesService: any, Session: any, Utilities: any, ScriptApp: any,
   MailApp: any, UrlFetchApp: any, DriveApp: any, LockService: any, HtmlService: any, console: any
@@ -173,7 +173,9 @@ export function recordatorios() {
     SpreadsheetApp.flush()
     console.log("Recordatorios de anticipos: " + JSON.stringify(r))
     console.log("Recordatorios de solicitudes detenidas: " + JSON.stringify(detenidas))
-    return { ...r, detenidas }
+    const polizas = recordatoriosPolizas(pl)
+    console.log("Recordatorio de pólizas pendientes: " + JSON.stringify(polizas))
+    return { ...r, detenidas, polizas }
   } finally { candado.releaseLock() }
 }
 

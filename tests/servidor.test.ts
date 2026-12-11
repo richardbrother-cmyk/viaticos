@@ -3,7 +3,7 @@ import { despachar, soloLectura, type Peticion } from "../server/core/actions"
 import { parseSelect } from "../server/core/engine"
 import { MemoryStore, datosDemo, plataformaDemo, type Correo } from "../server/mock/memory"
 import { SheetsStore } from "../server/gas/sheets"
-import { recordatoriosAnticipos, recordatoriosPendientes } from "../server/core/recordatorios"
+import { recordatoriosAnticipos, recordatoriosPendientes, recordatoriosPolizas, tocaAvisoPolizas } from "../server/core/recordatorios"
 import { LibroFalso } from "./hoja-falsa"
 
 let store: MemoryStore, correos: Correo[], quien: string, archivos: Record<string, any>
@@ -732,5 +732,39 @@ describe("recordatorios de solicitudes detenidas", () => {
     expect(recordatoriosPendientes(plat())).toMatchObject({ solicitudes: 0, dias: 0 })
     como("gerente")
     expect(q({ table: "solicitudes", op: "update", values: { alerta_pend_at: "2026-01-01" }, filters: [eq("id", "ANT-2026-1001")], returning: true }).error).toBeTruthy()
+  })
+})
+
+describe("aviso de pólizas pendientes de capturar", () => {
+  const dia = (iso: string) => new Date(iso + "T08:30:00")
+  it("toca martes, viernes y el último día del mes; si ese día es domingo, el sábado anterior", () => {
+    expect(tocaAvisoPolizas(dia("2026-12-15"))).toBe("martes")
+    expect(tocaAvisoPolizas(dia("2026-12-18"))).toBe("viernes")
+    expect(tocaAvisoPolizas(dia("2026-12-16"))).toBeNull()
+    expect(tocaAvisoPolizas(dia("2026-12-31"))).toBe("cierre de mes") // jueves
+    // Enero de 2027 termina en domingo 31: se manda el sábado 30 y el domingo no
+    expect(tocaAvisoPolizas(dia("2027-01-30"))).toBe("cierre de mes")
+    expect(tocaAvisoPolizas(dia("2027-01-31"))).toBeNull()
+    expect(tocaAvisoPolizas(dia("2027-02-28"))).toBeNull() // febrero también termina en domingo
+    expect(tocaAvisoPolizas(dia("2027-02-27"))).toBe("cierre de mes")
+  })
+  it("manda la lista por división a quienes registran pólizas, solo los días que toca", () => {
+    const plat = (iso: string) => ({ ...plataformaDemo({ store, email: () => quien, correos, archivos }), now: () => dia(iso) })
+    const sim = recordatoriosPolizas(plat("2026-12-16"), { simular: true })
+    expect(sim.polizas).toBeGreaterThan(0)
+    expect(recordatoriosPolizas(plat("2026-12-16"))).toMatchObject({ motivo: null, correos: 0 }) // miércoles
+    expect(correos).toHaveLength(0)
+    const r = recordatoriosPolizas(plat("2026-12-15"))
+    expect(r.correos).toBe(r.personas)
+    expect(correos.map(c => c.to)).toContain("admin@demo.test")
+    expect(correos.map(c => c.to)).not.toContain("usuario@demo.test")
+    expect(correos[0].subject).toMatch(/pólizas? pendientes? de capturar en SAP/)
+    expect(correos[0].text).toMatch(/División \d+.* — \d+ pólizas?/)
+    expect(correos[0].text).not.toMatch(/ANT-2026/) // los anticipos no llevan póliza
+    // Capturada la póliza, deja de salir
+    const antes = r.polizas
+    const una = store.rows("solicitudes").find(s => (s.tipo === "comprobacion" || s.tipo === "reembolso") && correos[0].text.includes(String(s.id)))!
+    una.poliza_sap = "5100001"
+    expect(recordatoriosPolizas(plat("2026-12-18"), { simular: true }).polizas).toBe(antes - 1)
   })
 })

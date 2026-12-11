@@ -1348,6 +1348,81 @@ Abrir en la app: ${enlace}`,
     if (avisos.length) store.insert("notificaciones", avisos);
     return res;
   }
+  function tocaAvisoPolizas(hoy) {
+    const ultimo = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0);
+    const cierre = ultimo.getDay() === 0 ? ultimo.getDate() - 1 : ultimo.getDate();
+    if (hoy.getDate() === cierre) return "cierre de mes";
+    return hoy.getDay() === 2 ? "martes" : hoy.getDay() === 5 ? "viernes" : null;
+  }
+  function recordatoriosPolizas(p, o = {}) {
+    const store = p.store, ahora = p.now();
+    const motivo = tocaAvisoPolizas(ahora);
+    const res = { motivo, polizas: 0, divisiones: 0, personas: 0, correos: 0, motivos: [] };
+    const usuarios = store.rows("usuarios"), porId = new Map(usuarios.map((u) => [String(u.id), u]));
+    const pendientes = store.rows("solicitudes").filter((s) => (s.tipo === "comprobacion" || s.tipo === "reembolso") && !["solicitado", "rechazado", "borrador", "devuelto"].includes(String(s.status)) && !String(s.concepto || "").includes("[CIERRE]") && !String(s.notas || "").includes("CIERRE_DEPOSITO") && !s.excedente_de && !String(s.poliza_sap || "").trim());
+    res.polizas = pendientes.length;
+    const porDivision = /* @__PURE__ */ new Map();
+    for (const s of pendientes) {
+      const d = String(s.division || porId.get(String(s.usuario_id))?.division || "4105");
+      if (!porDivision.has(d)) porDivision.set(d, []);
+      porDivision.get(d).push(s);
+    }
+    res.divisiones = porDivision.size;
+    const destinatarios = usuarios.filter((u) => u.activo !== false && u.correo && (u.rol === "admin" || u.rol === "contador" || u.acceso_polizas === true));
+    res.personas = destinatarios.length;
+    if (o.simular || !pendientes.length || !motivo && !o.forzar) return res;
+    const nombres = new Map(store.rows("divisiones").map((d) => [String(d.codigo ?? ""), String(d.nombre || "")]));
+    const t = (s) => new Date(String(s.fecha || s.created_at)).getTime() || 0;
+    const grupos = [...porDivision.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, lista]) => ({
+      titulo: `Divisi\xF3n ${d}${nombres.get(d) ? " \xB7 " + nombres.get(d) : ""}`,
+      lista: lista.sort((a, b) => t(a) - t(b)),
+      total: lista.reduce((a, s) => a + num(s.monto), 0)
+    }));
+    const fecha = (s) => {
+      const d = new Date(String(s.fecha || s.created_at));
+      return Number.isFinite(d.getTime()) ? `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}` : "";
+    };
+    const renglon = (s) => `${s.id} \xB7 ${TIPO[String(s.tipo)] || s.tipo} de ${porId.get(String(s.usuario_id))?.nombre || "\u2014"} \xB7 ${mxn(num(s.monto))} \xB7 ${fecha(s)}`;
+    const MAX = 60;
+    const titulo = `${res.polizas === 1 ? "Hay 1 p\xF3liza pendiente" : `Hay ${res.polizas} p\xF3lizas pendientes`} de capturar en SAP${motivo === "cierre de mes" ? " \xB7 cierre de mes" : ""}`;
+    const intro = "Comprobaciones y reembolsos que todav\xEDa no tienen documento de SAP registrado, por divisi\xF3n y de la m\xE1s antigua a la m\xE1s reciente.";
+    const enlace = `${p.appUrl()}?p=${encodeURIComponent("/contador/polizas")}`;
+    const texto = grupos.map((g) => `${g.titulo} \u2014 ${g.lista.length} ${g.lista.length === 1 ? "p\xF3liza" : "p\xF3lizas"} \xB7 ${mxn(g.total)}
+${g.lista.slice(0, MAX).map((s) => "- " + renglon(s)).join("\n")}${g.lista.length > MAX ? `
+\u2026 y ${g.lista.length - MAX} m\xE1s` : ""}`).join("\n\n");
+    const html = grupos.map((g) => `<h3 style="font-size:15px;margin:18px 0 6px">${esc(g.titulo)} <span style="font-weight:normal;color:#6e6e73">\u2014 ${g.lista.length} ${g.lista.length === 1 ? "p\xF3liza" : "p\xF3lizas"} \xB7 ${esc(mxn(g.total))}</span></h3>
+<ul style="font-size:13px;line-height:1.6;margin:0;padding-left:20px">${g.lista.slice(0, MAX).map((s) => `<li>${esc(renglon(s))}</li>`).join("")}${g.lista.length > MAX ? `<li>\u2026 y ${g.lista.length - MAX} m\xE1s</li>` : ""}</ul>`).join("");
+    for (const u of destinatarios) {
+      if (p.mailQuota() <= 0) {
+        res.motivos.push("Se agot\xF3 la cuota diaria de correo de Google; no se alcanz\xF3 a avisar a todos");
+        break;
+      }
+      try {
+        p.sendMail({
+          to: u.correo,
+          subject: `Vi\xE1ticos Zapata \xB7 ${titulo}`,
+          text: `${titulo}
+
+${intro}
+
+${texto}
+
+Abrir P\xF3lizas en la app: ${enlace}`,
+          html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;color:#1d1d1f">
+<h2 style="font-size:18px;margin:0 0 12px">${esc(titulo)}</h2>
+<p style="font-size:14px;line-height:1.5;margin:0 0 8px">${esc(intro)}</p>
+${html}
+<p style="margin:22px 0 24px"><a href="${esc(enlace)}" style="background:#0b8f78;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:bold">Abrir P\xF3lizas</a></p>
+<p style="font-size:12px;color:#6e6e73;margin:0">Recordatorio autom\xE1tico del sistema de vi\xE1ticos: martes, viernes y cierre de mes.</p>
+</div>`
+        });
+        res.correos++;
+      } catch (e) {
+        res.motivos.push(`${u.correo}: ${e?.message || e}`);
+      }
+    }
+    return res;
+  }
 
   // server/core/actions.ts
   var ROLES2 = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"];
@@ -1636,7 +1711,8 @@ Enviado por ${c.yo.nombre}.`,
       c.invalidar("solicitudes");
       c.invalidar("notificaciones");
     }
-    return { ...r, detenidas };
+    const polizas = recordatoriosPolizas(c.p, { simular: !a.polizas, forzar: true });
+    return { ...r, detenidas, polizas };
   }
   var RFC_RE = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/;
   var UUID_RE = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
@@ -1717,7 +1793,7 @@ Enviado por ${c.yo.nombre}.`,
     }
   };
   function soloLectura(reqs) {
-    return reqs.every((r) => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat" || r.fn === "recordatorios" && !r.args?.enviar || (r.fn === "importarUsuarios" || r.fn === "importarSaldos") && !r.args?.aplicar || r.fn === "q" && r.args?.op === "select");
+    return reqs.every((r) => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat" || r.fn === "recordatorios" && !r.args?.enviar && !r.args?.polizas || (r.fn === "importarUsuarios" || r.fn === "importarSaldos") && !r.args?.aplicar || r.fn === "q" && r.args?.op === "select");
   }
   function despachar(p, reqs) {
     let c;
@@ -2032,7 +2108,9 @@ Enviado por ${c.yo.nombre}.`,
       SpreadsheetApp.flush();
       console.log("Recordatorios de anticipos: " + JSON.stringify(r));
       console.log("Recordatorios de solicitudes detenidas: " + JSON.stringify(detenidas));
-      return { ...r, detenidas };
+      const polizas = recordatoriosPolizas(pl);
+      console.log("Recordatorio de p\xF3lizas pendientes: " + JSON.stringify(polizas));
+      return { ...r, detenidas, polizas };
     } finally {
       candado.releaseLock();
     }
