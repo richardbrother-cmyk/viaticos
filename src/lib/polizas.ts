@@ -61,8 +61,8 @@ export function generarPolizas(
     const centroId = c ? c.id : u.centro || ""
     const fechaFmt = fmtFecha(s.fecha)
     const polRef = `POL-${String(numPoliza).padStart(4, "0")}`
-    // La cuenta del deudor es el número de empleado; si aún no lo tiene capturado se avisa en la propia póliza
-    const cuentaDeudor = (u.numeroEmpleado || "").trim() || "SIN-NUMERO"
+    // La cuenta del deudor es Z + el número de empleado a 5 dígitos (Z03062); si aún no lo tiene capturado se avisa en la propia póliza
+    const cuentaDeudor = claveProveedor(u.numeroEmpleado) || "SIN-NUMERO"
     const base = { poliza: polRef, folio: s.id, fecha: fechaFmt, centro: centroId, area: c?.nombre || centroId, claveProveedor: claveProveedor(u.numeroEmpleado) }
 
     if (s.tipo === "anticipo") {
@@ -148,7 +148,7 @@ export function generarPolizas(
 
         const totalItems = Math.round((items.reduce((a, it) => a + Math.max(0, it.monto), 0) - noReconocido) * 100) / 100
         if (totalItems > 0) {
-          lineas.push({ ...base, division, cuenta: cuentaDeudor, nombreCuenta: `Deudor ${u.nombre}`,
+          lineas.push({ ...base, division, cuenta: cuentaDeudor, nombreCuenta: u.nombre,
             tipo: "A", debe: 0, haber: totalItems,
             concepto: s.concepto, proveedor: u.nombre, usuario: u.nombre,
             ref: s.id, _archivos: archivos })

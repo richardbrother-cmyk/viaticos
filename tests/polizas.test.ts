@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import { claveProveedor, generarPolizas } from "../src/lib/polizas"
 
 const usuarios: any[] = [
-  { id: "uuid-largo-1", numeroEmpleado: "00452", nombre: "Ana Ruiz", centro: "CB-1", division: "4105" },
+  { id: "uuid-largo-1", numeroEmpleado: "Z00452", nombre: "Ana Ruiz", centro: "CB-1", division: "4105" },
   { id: "uuid-largo-2", numeroEmpleado: null, nombre: "Sin Número", centro: "CB-1", division: "4105" },
 ]
 const centros: any[] = [{ id: "CB-1", nombre: "Ventas" }]
@@ -17,8 +17,8 @@ describe("pólizas: cuenta del deudor", () => {
     ] as any, usuarios, centros, [], filtros)
     const deudor = l.filter(x => x.nombreCuenta.startsWith("Deudor"))
     expect(deudor.map(x => [x.folio, x.cuenta, x.nombreCuenta, x.tipo, x.debe, x.haber])).toEqual([
-      ["ANT-1", "00452", "Deudor Ana Ruiz", "C", 1000, 0],
-      ["CIE-1", "00452", "Deudor Ana Ruiz", "A", 0, 200],
+      ["ANT-1", "Z00452", "Deudor Ana Ruiz", "C", 1000, 0],
+      ["CIE-1", "Z00452", "Deudor Ana Ruiz", "A", 0, 200],
     ])
     expect(JSON.stringify(l)).not.toContain("uuid-largo")
     // Clave de proveedor: Z + número de empleado a 5 dígitos, en todos los movimientos
@@ -35,7 +35,7 @@ describe("pólizas: cuenta del deudor", () => {
       sol({ id: "CMP-1", tipo: "comprobacion", usuario: "uuid-largo-1", monto: 400, status: "liberado", anticipoRef: "SI-2026-0001",
         cfdi: [{ uuid: "U1", emisor: "Hotel", concepto: "Hospedaje", total: 400, cuenta: "6121000002" }] }),
     ] as any, usuarios, centros, [{ cuenta: "6121000002", nombre: "Hospedaje", grupo: "Viáticos", activo: true }], filtros)
-    expect(l.map(x => [x.folio, x.cuenta, x.debe, x.haber])).toEqual([["CMP-1", "6121000002", 400, 0], ["CMP-1", "00452", 0, 400]])
+    expect(l.map(x => [x.folio, x.cuenta, x.debe, x.haber])).toEqual([["CMP-1", "6121000002", 400, 0], ["CMP-1", "Z00452", 0, 400]])
   })
   it("separa en dos grupos: anticipos (con sus cierres) y comprobaciones con reembolsos", () => {
     const todas = [
@@ -51,7 +51,8 @@ describe("pólizas: cuenta del deudor", () => {
     // en "gastos" el abono va contra el deudor y no hay línea de Bancos; en "anticipos" ninguna de gasto
     const cuentas = (grupo: any) => generarPolizas(todas, usuarios, centros, [], { ...filtros, grupo }).map(l => l.nombreCuenta)
     expect(cuentas("gastos").some(n => /Bancos|Proveedor único/.test(n))).toBe(false)
-    expect(cuentas("gastos")).toContain("Deudor Ana Ruiz")
+    expect(cuentas("gastos").some(n => /Deudor/.test(n))).toBe(false)
+    expect(cuentas("gastos")).toContain("Ana Ruiz") // la descripción es solo el nombre
     expect(cuentas("anticipos").every(n => /Deudor|Bancos/.test(n))).toBe(true)
     // la numeración empieza en 1 dentro de cada grupo
     expect(generarPolizas(todas, usuarios, centros, [], { ...filtros, grupo: "gastos" })[0].poliza).toBe("POL-0001")
@@ -63,14 +64,14 @@ describe("pólizas: excedente y división", () => {
   it("resta del gasto lo que rebasó la tolerancia y la póliza sigue cuadrada", () => {
     const l = generarPolizas([sol({ id: "CMP-1", tipo: "comprobacion", usuario: "uuid-largo-1", monto: 1000, status: "validado", anticipoRef: "ANT-1",
       excedenteNoReconocido: 150, cfdi: [{ cuenta: "6001", total: 900, concepto: "Hotel" }, { cuenta: "6002", total: 350, concepto: "Comida" }] })] as any, us, centros, [], filtros)
-    expect(l.map(x => [x.cuenta, x.debe, x.haber])).toEqual([["6001", 900, 0], ["6002", 350, 0], ["6001", 0, 150], ["00452", 0, 1100]])
+    expect(l.map(x => [x.cuenta, x.debe, x.haber])).toEqual([["6001", 900, 0], ["6002", 350, 0], ["6001", 0, 150], ["Z00452", 0, 1100]])
     expect(l.reduce((a, x) => a + x.debe - x.haber, 0)).toBe(0)
   })
   it("suma en un solo renglón las facturas de la misma cuenta", () => {
     const l = generarPolizas([sol({ id: "CMP-2", tipo: "comprobacion", usuario: "uuid-largo-1", monto: 500, status: "validado", anticipoRef: "ANT-1",
       cfdi: [{ cuenta: "6006", total: 38, concepto: "Caseta 1" }, { cuenta: "6001", total: 300.1, concepto: "Hotel" }, { cuenta: "6006", total: 58, concepto: "Caseta 2" },
         { cuenta: "6006", total: 64.2, concepto: "Caseta 3" }, { cuenta: "6006", total: 0, concepto: "PDF adjunto" }] })] as any, us, centros, [{ cuenta: "6006", nombre: "Peajes" }] as any, filtros)
-    expect(l.map(x => [x.cuenta, x.debe, x.haber])).toEqual([["6006", 160.2, 0], ["6001", 300.1, 0], ["00452", 0, 460.3]])
+    expect(l.map(x => [x.cuenta, x.debe, x.haber])).toEqual([["6006", 160.2, 0], ["6001", 300.1, 0], ["Z00452", 0, 460.3]])
     expect(l[0].concepto).toBe("Peajes · 3 comprobantes · " + l[2].concepto)
     expect(l[1].concepto).toBe("Hotel")
   })
