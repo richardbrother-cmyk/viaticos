@@ -1,22 +1,37 @@
 "use client"
 import { recalcularAnticipo } from "@/lib/anticipos"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { registrarPaso } from "@/lib/notify"
 import { fmtMXN, fmtFecha } from "@/lib/format"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { SegmentedNav, TESORERIA_TABS } from "@/components/ui/SegmentedNav"
 import { EmptyState } from "@/components/ui/EmptyState"
-import { CheckCircle2, Check, PiggyBank } from "lucide-react"
+import { CheckCircle2, Check, PiggyBank, FileDown, ExternalLink, SearchX } from "lucide-react"
+import { BUCKET_COMPROBANTES, urlFirmada } from "@/lib/archivos"
+import { Toast } from "@/components/ui/Toast"
+import { useUsuario } from "@/lib/UsuarioContext"
 import type { Solicitud } from "@/types"
 import { SkeletonList } from "@/components/ui/Skeleton"
 
 import { adminCubre, divisionesDe } from "../../../../server/core/negocio"
+/** Fecha local en formato AAAA-MM-DD, el de los campos de fecha. */
+const aISO = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+
 export default function TesoreriaLiberarPage() {
-  const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
+  const yo = useUsuario()
+  const [todas, setTodas] = useState<Solicitud[]>([])
+  const [autorizo, setAutorizo] = useState<Record<string,string>>({})
+  const [busqueda, setBusqueda] = useState("")
+  const [filtroTipo, setFiltroTipo] = useState("todos")
+  const [desde, setDesde] = useState("")
+  const [hasta, setHasta] = useState("")
+  const [generando, setGenerando] = useState(false)
+  const [enlace, setEnlace] = useState<string | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
   const [usuarios, setUsuarios] = useState<Record<string,any>>({})
   const [loading, setLoading] = useState(true)
-  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [marcadas, setSelected] = useState<Set<string>>(new Set())
   const [procesando, setProcesando] = useState(false)
   const [userId, setUserId] = useState<string | null>(null)
   const [alcance, setAlcance] = useState<string[]>([])
@@ -27,23 +42,27 @@ export default function TesoreriaLiberarPage() {
     if (!user) return
     setUserId(user.id)
 
-    const [solRes, usrRes] = await Promise.all([
+    const [solRes, usrRes, bitRes] = await Promise.all([
       sb.from("solicitudes")
         .select("id, tipo, concepto, monto, fecha, status, usuario_id, saldo_pendiente, anticipo_ref")
         .eq("status", "validado")
         .order("fecha", { ascending: true }),
-      sb.from("usuarios").select("id, nombre, iniciales, rol, division, divisiones_admin"),
+      sb.from("usuarios").select("id, nombre, iniciales, rol, division, divisiones_admin, numero_empleado"),
+      sb.from("bitacora").select("solicitud_id, usuario_id, ts").eq("accion", "autorizado").order("ts", { ascending: true }),
     ])
 
     const usrMap: Record<string,any> = {}
     ;(usrRes.data||[]).forEach((u:any) => { usrMap[u.id] = u })
     setUsuarios(usrMap)
+    const aut: Record<string,string> = {}
+    ;(bitRes.data||[]).forEach((b:any) => { aut[b.solicitud_id] = usrMap[b.usuario_id]?.nombre || "" })
+    setAutorizo(aut)
 
     // Un tesorero con divisiones asignadas solo ve los pagos de esas divisiones
     const yoRow = usrMap[user.id]
     const limitado = yoRow?.rol === "tesoreria"
     setAlcance(limitado ? divisionesDe(yoRow) : [])
-    setSolicitudes((solRes.data || []).filter((s: any) => !limitado || adminCubre(yoRow, usrMap[s.usuario_id]?.division)).map((s: any) => ({
+    setTodas((solRes.data || []).filter((s: any) => !limitado || adminCubre(yoRow, usrMap[s.usuario_id]?.division)).map((s: any) => ({
       id: s.id, tipo: s.tipo, concepto: s.concepto, usuario: s.usuario_id,
       monto: parseFloat(s.monto) || 0, fecha: new Date(s.fecha),
       status: s.status, saldoPendiente: parseFloat(s.saldo_pendiente) || 0,
@@ -53,6 +72,55 @@ export default function TesoreriaLiberarPage() {
   }, [])
 
   useEffect(() => { load() }, [load])
+
+  // Lo que se ve tras los filtros; la selección y la liberación solo alcanzan a lo visible
+  const solicitudes = useMemo(() => {
+    const q = busqueda.trim().toLowerCase()
+    return todas.filter(s => {
+      const d = aISO(s.fecha)
+      if ((desde && d < desde) || (hasta && d > hasta)) return false
+      if (filtroTipo !== "todos" && s.tipo !== filtroTipo) return false
+      const u = usuarios[s.usuario]
+      return !q || s.id.toLowerCase().includes(q) || (s.concepto || "").toLowerCase().includes(q)
+        || (u?.nombre || "").toLowerCase().includes(q) || String(u?.numero_empleado || "").includes(q)
+    })
+  }, [todas, usuarios, busqueda, filtroTipo, desde, hasta])
+  const selected = useMemo(() => new Set(solicitudes.filter(s => marcadas.has(s.id)).map(s => s.id)), [solicitudes, marcadas])
+  const hayFiltros = !!(busqueda.trim() || desde || hasta || filtroTipo !== "todos")
+  const rangoValido = !desde || !hasta || desde <= hasta
+  const totalVisible = solicitudes.reduce((a, s) => a + s.monto, 0)
+
+  const generarPdf = async () => {
+    if (generando || !rangoValido || !solicitudes.length) return
+    setGenerando(true); setEnlace(null)
+    // La pestaña se abre antes de esperar nada para que el navegador no la bloquee
+    const ventana = window.open("", "_blank")
+    if (ventana) { ventana.opener = null; ventana.document.title = "Generando reporte…"; ventana.document.body.innerHTML = '<p style="font-family:sans-serif;padding:24px">Generando reporte…</p>' }
+    try {
+      const { generarReporteLiberaciones } = await import("@/lib/reporteLiberaciones")
+      const archivo = await generarReporteLiberaciones({
+        pendientes: true, desde, hasta, generadoPor: yo.nombre,
+        filas: solicitudes.map(s => ({
+          folio: s.id, tipo: s.tipo, anticipoRef: s.anticipoRef || null,
+          solicitante: usuarios[s.usuario]?.nombre || "—", numeroEmpleado: usuarios[s.usuario]?.numero_empleado || "",
+          fecha: s.fecha, autorizo: autorizo[s.id] || "", libero: "", concepto: s.concepto || "", monto: s.monto,
+        })),
+      })
+      const sb = createClient()
+      const { data, error } = await sb.storage.from(BUCKET_COMPROBANTES).upload(`reportes/${archivo.name}`, archivo, { upsert: true })
+      if (error || !data) throw new Error(error?.message || "No se pudo guardar el reporte")
+      const url = await urlFirmada(sb, data.path)
+      if (!url) throw new Error("No se pudo obtener el enlace del reporte")
+      setEnlace(url)
+      if (ventana) ventana.location.href = url
+      setToast("✓ Reporte generado y guardado en la carpeta de reportes")
+    } catch (e) {
+      ventana?.close()
+      setToast(`⚠ ${(e as Error).message}`)
+    }
+    setGenerando(false)
+    setTimeout(() => setToast(null), 6000)
+  }
 
   const toggle = (id: string) => setSelected(prev => {
     const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n
@@ -144,9 +212,47 @@ export default function TesoreriaLiberarPage() {
       <div className="page-head">
         <div>
           <h1 className="page-title">Liberar pagos</h1>
-          <div className="page-sub">{solicitudes.length} autorizadas pendientes de dispersión{alcance.length > 0 && ` · ${alcance.length === 1 ? "división" : "divisiones"} ${alcance.join(", ")}`}</div>
+          <div className="page-sub">{hayFiltros ? `${solicitudes.length} de ${todas.length}` : solicitudes.length} autorizadas pendientes de dispersión, {fmtMXN(totalVisible)} en total{alcance.length > 0 && ` · ${alcance.length === 1 ? "división" : "divisiones"} ${alcance.join(", ")}`}</div>
         </div>
         <SegmentedNav items={TESORERIA_TABS} ariaLabel="Vistas de tesorería"/>
+      </div>
+
+      <Toast message={toast}/>
+
+      <div className="card" style={{ display:"flex", gap:12, marginBottom:14, flexWrap:"wrap", alignItems:"flex-end" }}>
+        <div className="field" style={{ margin:0 }}>
+          <label htmlFor="pl-desde">Solicitados desde</label>
+          <input id="pl-desde" className="input" type="date" value={desde} max={hasta || undefined} onChange={e => { setDesde(e.target.value); setEnlace(null) }}/>
+        </div>
+        <div className="field" style={{ margin:0 }}>
+          <label htmlFor="pl-hasta">Hasta</label>
+          <input id="pl-hasta" className="input" type="date" value={hasta} min={desde || undefined} onChange={e => { setHasta(e.target.value); setEnlace(null) }}/>
+        </div>
+        <div style={{ flex:1 }}/>
+        {enlace && (
+          <a href={enlace} target="_blank" rel="noopener" className="btn"><ExternalLink size={15} strokeWidth={2}/> Abrir reporte</a>
+        )}
+        <button className="btn primary" onClick={generarPdf} disabled={generando || !rangoValido || !solicitudes.length}
+          title={!rangoValido ? "Elige un rango de fechas válido" : !solicitudes.length ? "No hay pagos por liberar con esos filtros" : "Genera el PDF con lo que se ve en la lista"}>
+          <FileDown size={15} strokeWidth={2}/> {generando ? "Generando…" : "Reporte PDF"}
+        </button>
+      </div>
+
+      <div style={{ display:"flex", gap:8, marginBottom:14, flexWrap:"wrap" }}>
+        <input className="input" placeholder="Buscar por folio, concepto, solicitante o no. de empleado…"
+          value={busqueda} onChange={e => { setBusqueda(e.target.value); setEnlace(null) }}
+          style={{ flex:"1 1 200px", maxWidth:380 }}/>
+        <select className="select" style={{ width:170 }} value={filtroTipo}
+          onChange={e => { setFiltroTipo(e.target.value); setEnlace(null) }}>
+          <option value="todos">Todos los tipos</option>
+          <option value="anticipo">Anticipos</option>
+          <option value="comprobacion">Comprobaciones</option>
+          <option value="reembolso">Reembolsos</option>
+        </select>
+        {hayFiltros && (
+          <button className="btn ghost" style={{ fontSize:12 }}
+            onClick={() => { setBusqueda(""); setFiltroTipo("todos"); setDesde(""); setHasta(""); setEnlace(null) }}>Quitar filtros</button>
+        )}
       </div>
 
       {selected.size > 0 && (
@@ -164,12 +270,14 @@ export default function TesoreriaLiberarPage() {
 
       {loading ? (
         <SkeletonList rows={5}/>
+      ) : solicitudes.length === 0 && hayFiltros ? (
+        <EmptyState icon={SearchX} tone="neutral" title="Sin pagos con esos filtros" text="Cambia el rango de fechas o los filtros para ver los pagos por liberar."/>
       ) : solicitudes.length === 0 ? (
         <EmptyState icon={CheckCircle2} tone="success" title="Todo liberado" text="No hay pagos pendientes de dispersión."/>
       ) : (
         <>
           <button className="btn ghost" style={{ fontSize:12, marginBottom:12 }} onClick={toggleAll}>
-            {selected.size === solicitudes.length ? "Deseleccionar todo" : "Seleccionar todo"}
+            {selected.size === solicitudes.length ? "Deseleccionar todo" : hayFiltros ? "Seleccionar lo que se ve" : "Seleccionar todo"}
           </button>
           {anticipos.length > 0 && (
             <div style={{ marginBottom:16 }}>
