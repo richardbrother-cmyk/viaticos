@@ -119,7 +119,7 @@ function NuevaComprobacionInner() {
         if (!b) return
         const lista = (b.comprobantes_cfdi || []).map((c: any) => ({
           uuid: c.uuid, emisor: c.emisor, concepto: c.concepto,
-          subtotal: parseFloat(c.subtotal) || 0, iva: parseFloat(c.iva) || 0, total: parseFloat(c.total) || 0,
+          subtotal: parseFloat(c.subtotal) || 0, iva: parseFloat(c.iva) || 0, otrosImpuestos: c.otros_impuestos ?? null, total: parseFloat(c.total) || 0,
           cuenta: c.cuenta, confianza: c.confianza, archivoUrl: c.archivo_url, archivoPdfUrl: c.archivo_pdf_url || null,
           rfcEmisor: c.rfc_emisor, rfcReceptor: c.rfc_receptor, fechaEmision: c.fecha_emision || undefined,
           duplicado: false, observaciones: c.observaciones || "", comensales: c.comensales || null, huella: c.huella || null,
@@ -161,7 +161,7 @@ function NuevaComprobacionInner() {
       const { error } = await sb.from("comprobantes_cfdi").insert(lista.map((it, n) => ({
         solicitud_id: idRef.current, uuid: it.uuid || `SIN-UUID-${Date.now()}-${n}`,
         emisor: it.emisor, concepto: it.concepto,
-        subtotal: it.subtotal, iva: it.iva, total: it.total,
+        subtotal: it.subtotal, iva: it.iva, otros_impuestos: it.otrosImpuestos ?? null, total: it.total,
         cuenta: it.cuenta, confianza: it.confianza, archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null,
         rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
         fecha_emision: (it as any).fechaEmision || null, observaciones: (it as any).observaciones || null, huella: it.huella || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,

@@ -34,6 +34,29 @@ export function centroDeCosto(centro: { id: string; ceco?: string | null } | und
   return /^\d{10}$/.test(base) && /^\d{4}$/.test(division) ? base.slice(0, 2) + division + base.slice(6) : base
 }
 
+/** Cuentas a las que se separan los impuestos de las facturas con XML */
+export const CUENTA_IVA = "1142000002"
+export const CUENTA_OTROS_IMPUESTOS = "6122700001"
+const UUID_FISCAL = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+/**
+ * Parte el total de una factura en gasto, IVA y otros impuestos. Lo que no cuadra con el
+ * subtotal (descuentos, retenciones) se queda en el gasto, así la suma siempre da el total.
+ * Las facturas guardadas antes de registrar los otros impuestos traen el IVA al doble: se corrige aquí.
+ */
+export function desgloseImpuestos(cf: { subtotal?: number; iva?: number; otrosImpuestos?: number | null; total?: number }): { gasto: number; iva: number; otros: number } {
+  const total = r2(cf.total || 0), sub = r2(cf.subtotal || 0)
+  let iva = Math.max(0, r2(cf.iva || 0)), otros: number
+  if (cf.otrosImpuestos === null || cf.otrosImpuestos === undefined) {
+    // Guardado al doble salvo que ya cuadre exacto con subtotal y total
+    if (sub > 0 && Math.abs(sub + iva - total) > 0.02) iva = r2(iva / 2)
+    otros = sub > 0 ? Math.max(0, r2(total - sub - iva)) : 0
+  } else otros = Math.max(0, r2(cf.otrosImpuestos))
+  if (total <= 0 || iva + otros >= total) return { gasto: total, iva: 0, otros: 0 } // dato incoherente: todo al gasto
+  return { gasto: r2(total - iva - otros), iva, otros }
+}
+
 const esCierreDe = (s: Solicitud) => !!(s.esCierre || (s.concepto && s.concepto.includes("[CIERRE]")))
 export const grupoDe = (s: Solicitud): GrupoPoliza => (s.tipo === "anticipo" || esCierreDe(s) ? "anticipos" : "gastos")
 
@@ -120,9 +143,19 @@ export function generarPolizas(
           proveedor: u.nombre, usuario: u.nombre, ref: s.id, _archivos: archivos })
       } else {
         // Normal: gastos contra el deudor (número de empleado y nombre de quien comprueba)
+        // Solo la factura con XML en una cuenta deducible separa sus impuestos; tickets, importes
+        // a mano y gastos no deducibles van completos a su cuenta.
+        const noDeducible = (cta: string) => { const m = findCuenta(cta); return /no deducible|\bnd\b/i.test(`${m?.nombre || ""} ${m?.grupo || ""}`) }
         const items = s.cfdi && s.cfdi.length > 0
-          ? s.cfdi.map(cf => ({ cuenta: cf.cuenta, desc: cf.concepto || cf.emisor || "", monto: cf.total || 0,
-              uuid: cf.uuid, emisor: cf.emisor, archivoUrl: cf.archivoUrl }))
+          ? s.cfdi.flatMap(cf => {
+              const it = { cuenta: cf.cuenta, desc: cf.concepto || cf.emisor || "", monto: cf.total || 0,
+                uuid: cf.uuid, emisor: cf.emisor, archivoUrl: cf.archivoUrl }
+              if (!UUID_FISCAL.test((cf.uuid || "").trim()) || noDeducible(cf.cuenta) || it.monto <= 0) return [it]
+              const d = desgloseImpuestos(cf)
+              return [{ ...it, monto: d.gasto },
+                ...(d.iva > 0 ? [{ ...it, cuenta: CUENTA_IVA, desc: `IVA · ${it.desc}`, monto: d.iva }] : []),
+                ...(d.otros > 0 ? [{ ...it, cuenta: CUENTA_OTROS_IMPUESTOS, desc: `Otros impuestos · ${it.desc}`, monto: d.otros }] : [])]
+            })
           : (s.items || []).map(it => ({ cuenta: it.cuenta, desc: it.desc, monto: it.monto,
               uuid: undefined, emisor: undefined, archivoUrl: null }))
 
@@ -143,8 +176,10 @@ export function generarPolizas(
           if (it.desc) g.descs.push(it.desc)
           porCuenta.set(it.cuenta, g)
         })
+        // Los ajustes van a la cuenta de gasto de mayor importe, nunca a la del IVA
+        const cuentaMayor = () => { const e = [...porCuenta.entries()]; const g = e.filter(x => x[0] !== CUENTA_IVA); return (g.length ? g : e).reduce((m, x) => (x[1].monto > m[1].monto ? x : m))[0] }
         porCuenta.forEach((g, cuenta) => {
-          const meta = findCuenta(cuenta) || { nombre: cuenta }
+          const meta = findCuenta(cuenta) || { nombre: cuenta === CUENTA_IVA ? "IVA acreditable" : cuenta === CUENTA_OTROS_IMPUESTOS ? "Otros Impuestos" : cuenta }
           const n = items.filter(it => it.cuenta === cuenta && it.monto > 0).length
           lineas.push({ ...base, division, cuenta, nombreCuenta: meta.nombre,
             tipo: "C", debe: Math.round(g.monto * 100) / 100, haber: 0,
@@ -156,7 +191,7 @@ export function generarPolizas(
         // Lo que rebasó la tolerancia no es gasto de la empresa: se resta de la cuenta de mayor importe
         const noReconocido = Math.min(s.excedenteNoReconocido || 0, items.reduce((a, it) => a + Math.max(0, it.monto), 0))
         if (noReconocido > 0) {
-          const mayor = { cuenta: [...porCuenta.entries()].reduce((m, e) => (e[1].monto > m[1].monto ? e : m))[0] }
+          const mayor = { cuenta: cuentaMayor() }
           const meta = findCuenta(mayor.cuenta) || { nombre: mayor.cuenta }
           lineas.push({ ...base, division, cuenta: mayor.cuenta, nombreCuenta: meta.nombre,
             tipo: "A", debe: 0, haber: noReconocido,
@@ -172,7 +207,7 @@ export function generarPolizas(
           const esperado = Math.round((s.monto + aFavor) * 100) / 100
           const dif = Math.round((totalItems - esperado) * 100) / 100
           if (dif !== 0 && Math.abs(dif) <= CUADRE_CENTAVOS) {
-            const cta = [...porCuenta.entries()].reduce((m, e) => (e[1].monto > m[1].monto ? e : m))[0]
+            const cta = cuentaMayor()
             lineas.push({ ...base, division, cuenta: cta, nombreCuenta: (findCuenta(cta) || { nombre: cta }).nombre,
               tipo: dif > 0 ? "A" : "C", debe: dif < 0 ? -dif : 0, haber: dif > 0 ? dif : 0,
               concepto: "Ajuste por redondeo de centavos", proveedor: u.nombre, usuario: u.nombre, ref: s.id, _archivos: archivos })
@@ -191,7 +226,7 @@ export function generarPolizas(
   })
 
   // El centro de costo va en las cuentas de gasto; el deudor y bancos no lo llevan
-  return lineas.map(l => (/^(Z\d+|SIN-NUMERO)$/.test(l.cuenta) || /^111/.test(l.cuenta) ? { ...l, ceco: "" } : l))
+  return lineas.map(l => (/^(Z\d+|SIN-NUMERO)$/.test(l.cuenta) || /^1/.test(l.cuenta) ? { ...l, ceco: "" } : l))
 }
 
 // Group lineas by poliza reference
@@ -225,6 +260,8 @@ export function aSolicitudPoliza(s: any): Solicitud {
     excedenteAFavor: parseFloat(s.excedente_a_favor) || 0,
     cfdi: (s.cfdi || []).map((c: any) => ({
       uuid: c.uuid, emisor: c.emisor, concepto: c.concepto, total: parseFloat(c.total) || 0, cuenta: c.cuenta,
+      subtotal: parseFloat(c.subtotal) || 0, iva: parseFloat(c.iva) || 0,
+      otrosImpuestos: c.otros_impuestos === null || c.otros_impuestos === undefined || c.otros_impuestos === "" ? null : parseFloat(c.otros_impuestos) || 0,
       archivoUrl: c.archivo_url, rfcEmisor: c.rfc_emisor, rfcReceptor: c.rfc_receptor,
     })),
     items: (s.items || []).map((i: any) => ({ cuenta: i.cuenta, desc: i.descripcion, monto: parseFloat(i.monto) || 0 })),

@@ -49,7 +49,7 @@ export default function CorregirComprobacionPage() {
         setSolicitud(data)
         setItems((data.comprobantes_cfdi || []).map((c: any) => ({
           uuid: c.uuid, emisor: c.emisor, concepto: c.concepto,
-          subtotal: c.subtotal, iva: c.iva, total: c.total,
+          subtotal: c.subtotal, iva: c.iva, otrosImpuestos: c.otros_impuestos ?? null, total: c.total,
           cuenta: c.cuenta, confianza: c.confianza,
           archivoUrl: c.archivo_url, archivoPdfUrl: c.archivo_pdf_url || null, rfcEmisor: c.rfc_emisor,
           rfcReceptor: c.rfc_receptor, duplicado: false,
@@ -94,7 +94,7 @@ export default function CorregirComprobacionPage() {
       solicitud_id: id,
       uuid: it.uuid || `SIN-UUID-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       emisor: it.emisor, concepto: it.concepto,
-      subtotal: it.subtotal, iva: it.iva, total: it.total,
+      subtotal: it.subtotal, iva: it.iva, otros_impuestos: it.otrosImpuestos ?? null, total: it.total,
       cuenta: it.cuenta, confianza: it.confianza,
       archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null, rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,
       observaciones: it.observaciones || null, huella: it.huella || null, comensales: isComidas(it.cuenta, catalogoGastos) ? (it.comensales || null) : null,

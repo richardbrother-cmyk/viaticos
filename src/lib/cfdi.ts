@@ -75,15 +75,23 @@ export function parseCFDIXml(xmlText: string): CfdItem | null {
     const receptorEl  = qn(doc, "Receptor")
     const rfcReceptor = attr(receptorEl, "Rfc", "rfc") || ""
 
-    let iva = 0
-    const traslados = doc.querySelectorAll("Traslado,traslado")
-    traslados.forEach((t) => {
-      const imp = attr(t, "Impuesto", "impuesto")
-      if (imp === "002" || imp.toUpperCase() === "IVA") {
-        iva += parseFloat(attr(t, "Importe", "importe") || "0") || 0
-      }
-    })
-    if (!iva && total && subtotal) iva = Math.round((total - subtotal) * 100) / 100
+    // Los impuestos se toman del resumen del comprobante. Los mismos traslados vienen repetidos
+    // dentro de cada concepto: sumar todos los nodos Traslado contaría el IVA dos veces.
+    const r2 = (n: number) => Math.round(n * 100) / 100
+    const num = (el: Element | null, ...n: string[]) => parseFloat(attr(el, ...n) || "0") || 0
+    const esIva = (t: Element) => { const imp = attr(t, "Impuesto", "impuesto"); return imp === "002" || imp.toUpperCase() === "IVA" }
+    const hijos = (el: Element | null, nombre: string) => Array.from(el?.children || []).filter(h => h.localName.toLowerCase() === nombre)
+    const resumen = hijos(comp, "impuestos")[0] || null
+    let trasl = hijos(hijos(resumen, "traslados")[0] || null, "traslado")
+    if (!trasl.length) { // sin resumen: se suman los traslados de los conceptos
+      trasl = Array.from(doc.getElementsByTagName("*")).filter(e => e.localName.toLowerCase() === "traslado"
+        && e.parentElement?.parentElement?.parentElement?.localName.toLowerCase() === "concepto")
+    }
+    let iva = 0, otrosImpuestos = 0
+    trasl.forEach(t => { if (esIva(t)) iva += num(t, "Importe", "importe"); else otrosImpuestos += num(t, "Importe", "importe") })
+    // Impuestos locales (p. ej. el impuesto sobre hospedaje) van en su propio complemento
+    otrosImpuestos += num(qn(doc, "ImpuestosLocales"), "TotaldeTraslados", "TotalDeTraslados")
+    iva = r2(iva); otrosImpuestos = r2(otrosImpuestos)
 
     const tfd  = qn(doc, "TimbreFiscalDigital")
     const uuid = (attr(tfd, "UUID", "uuid") || "").toUpperCase().trim()
@@ -107,6 +115,7 @@ export function parseCFDIXml(xmlText: string): CfdItem | null {
       concepto: conceptoStr || emisor,
       subtotal,
       iva,
+      otrosImpuestos,
       total,
       cuenta: cuentaHint,  // resolved by normalizaCuenta in the component
       confianza: tipo ? 0.9 : 0.4,

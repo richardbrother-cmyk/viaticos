@@ -8,7 +8,7 @@ import { sinCfdi } from "@/lib/pdfDeFactura"
 export function conMonto<T extends CfdItem>(it: T, texto: string): T {
   const n = Math.round((parseFloat(texto) || 0) * 100) / 100
   const total = n > 0 && n < 10000000 ? n : 0
-  return { ...it, total, subtotal: total, iva: 0, montoManual: true }
+  return { ...it, total, subtotal: total, iva: 0, otrosImpuestos: 0, montoManual: true }
 }
 
 /**

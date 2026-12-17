@@ -165,7 +165,7 @@ export default function NuevoReembolsoPage() {
         solicitud_id: id,
         uuid: it.uuid || `SIN-UUID-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         emisor: it.emisor, concepto: it.concepto,
-        subtotal: it.subtotal, iva: it.iva, total: it.total,
+        subtotal: it.subtotal, iva: it.iva, otros_impuestos: it.otrosImpuestos ?? null, total: it.total,
         cuenta: it.cuenta, confianza: it.confianza,
         archivo_url: it.archivoUrl, archivo_pdf_url: it.archivoPdfUrl || null,
         rfc_emisor: it.rfcEmisor, rfc_receptor: it.rfcReceptor,

@@ -120,3 +120,28 @@ describe("centro de costo", () => {
     expect(l.map(x => [x.cuenta, x.ceco])).toEqual([["6001", "1141060601"], ["Z00900", ""]])
   })
 })
+
+describe("impuestos de las facturas", () => {
+  const U1 = "C22A155D-EB6D-4984-B44A-A4760F6EFD6B", U2 = "5283D4F8-4BCA-451A-BFFF-8347880B9D4D", U3 = "DABF14DE-6508-4022-8016-E8968F3E6444"
+  const cat: any[] = [{ cuenta: "6001", nombre: "Hospedaje", grupo: "Hospedaje" }, { cuenta: "6002", nombre: "Alimentos", grupo: "Alimentos" },
+    { cuenta: "6999", nombre: "Gastos no deducibles", grupo: "No deducibles" }]
+  it("separa el IVA y los otros impuestos, y cuadra contra el deudor", () => {
+    const l = generarPolizas([sol({ id: "REE-IVA", tipo: "reembolso", usuario: "uuid-largo-1", monto: 5174.2, status: "comprobado", cfdi: [
+      { uuid: U1, cuenta: "6002", subtotal: 701.72, iva: 112.28, otrosImpuestos: 0, total: 814, concepto: "Comida" },
+      { uuid: U2, cuenta: "6001", subtotal: 2980, iva: 476.8, otrosImpuestos: 89.4, total: 3546.2, concepto: "Hotel" },
+      { uuid: U3, cuenta: "6999", subtotal: 250, iva: 40, otrosImpuestos: 0, total: 290, concepto: "Sin requisitos" }, // no deducible: completo
+      { uuid: "OCR-1", cuenta: "6002", subtotal: 452.07, iva: 72.33, total: 524, concepto: "Ticket" },                    // sin XML: completo
+    ] })] as any, usuarios, centros, cat, filtros)
+    expect(l.map(x => [x.cuenta, x.debe || -x.haber])).toEqual([
+      ["6002", 1225.72], ["1142000002", 589.08], ["6001", 2980], ["6122700001", 89.4], ["6999", 290], ["Z00452", -5174.2]])
+    expect(l.find(x => x.cuenta === "1142000002")!.ceco).toBe("")
+  })
+  it("corrige el IVA guardado al doble en facturas anteriores", async () => {
+    const { desgloseImpuestos } = await import("../src/lib/polizas")
+    expect(desgloseImpuestos({ subtotal: 701.72, iva: 224.56, total: 814 })).toEqual({ gasto: 701.72, iva: 112.28, otros: 0 })
+    expect(desgloseImpuestos({ subtotal: 623.36, iva: 199.48, total: 741.8 })).toEqual({ gasto: 623.36, iva: 99.74, otros: 18.7 })
+    expect(desgloseImpuestos({ subtotal: 96.58, iva: 5.8, total: 104 })).toEqual({ gasto: 96.58, iva: 2.9, otros: 4.52 })
+    // con descuento el gasto es lo pagado menos impuestos
+    expect(desgloseImpuestos({ subtotal: 1000, iva: 144, otrosImpuestos: 0, total: 1044 })).toEqual({ gasto: 900, iva: 144, otros: 0 })
+  })
+})

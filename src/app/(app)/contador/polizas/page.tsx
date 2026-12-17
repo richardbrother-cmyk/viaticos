@@ -6,7 +6,7 @@ import { VisorArchivos, type ArchivoVisor } from "@/components/ui/VisorArchivos"
 import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
-import { generarPolizas, agruparPorPoliza, type GrupoPoliza } from "@/lib/polizas"
+import { generarPolizas, agruparPorPoliza, aSolicitudPoliza, type GrupoPoliza } from "@/lib/polizas"
 import { useCatalogos } from "@/hooks/useCatalogos"
 import type { Solicitud, PolizaLinea } from "@/types"
 import { Search, Download, CheckCircle2, AlertTriangle, ChevronUp, ChevronDown } from "lucide-react"
@@ -69,22 +69,7 @@ export default function ContadorPolizasPage() {
       .not("status", "in", '("solicitado","rechazado")')
       .order("fecha", { ascending: false })
       .then(({ data }) => {
-        const mapped: Solicitud[] = (data || []).map((s: any) => ({
-          id: s.id, tipo: s.tipo, concepto: s.concepto, usuario: s.usuario_id,
-          monto: parseFloat(s.monto) || 0, fecha: new Date(s.fecha),
-          status: s.status, saldoPendiente: parseFloat(s.saldo_pendiente) || 0,
-          anticipoRef: s.anticipo_ref, notas: s.notas,
-          esCierre: !!(s.notas && s.notas.includes("CIERRE_DEPOSITO")),
-          saldoInicial: s.origen === "saldo_inicial",
-          cfdi: (s.cfdi || []).map((c: any) => ({
-            uuid: c.uuid, emisor: c.emisor, concepto: c.concepto,
-            total: parseFloat(c.total) || 0, cuenta: c.cuenta,
-            archivoUrl: c.archivo_url, rfcEmisor: c.rfc_emisor, rfcReceptor: c.rfc_receptor,
-          })),
-          items: (s.items || []).map((i: any) => ({
-            cuenta: i.cuenta, desc: i.descripcion, monto: parseFloat(i.monto) || 0,
-          })),
-        }))
+        const mapped: Solicitud[] = (data || []).map(aSolicitudPoliza)
         const cap: Record<string, { doc: string; por: string | null; at: string | null }> = {}
         ;(data || []).forEach((s: any) => { if (s.poliza_sap) cap[s.id] = { doc: s.poliza_sap, por: s.poliza_capturada_por || null, at: s.poliza_capturada_at || null } })
         setCapturas(cap)

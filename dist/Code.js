@@ -135,6 +135,7 @@ var App = (() => {
         concepto: "s",
         subtotal: "n",
         iva: "n",
+        otros_impuestos: "n",
         total: "n",
         cuenta: "s",
         nombre_cuenta: "s",

@@ -47,6 +47,8 @@ export interface CfdItem {
   concepto: string
   subtotal: number
   iva: number
+  /** Impuestos trasladados distintos del IVA (IEPS, hospedaje y otros locales). Sin dato en facturas cargadas antes de guardarlo. */
+  otrosImpuestos?: number | null
   total: number
   cuenta: string
   confianza: number
