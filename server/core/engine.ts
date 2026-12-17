@@ -71,7 +71,10 @@ export class Ctx {
   get uid(): string { return this.yo?.id || "" }
   get rol(): string { return this.yo?.rol || "" }
   get esAdmin() { return this.rol === "admin" || this.rol === "demo" }
-  get esStaff() { return ["admin", "demo", "tesoreria", "contador"].includes(this.rol) }
+  /** Staff para consultar: el auditor ve todo igual que las áreas, pero no escribe (ver `despachar`). */
+  get esStaff() { return ["admin", "demo", "tesoreria", "contador", "auditor"].includes(this.rol) }
+  /** Rol de solo consulta: puede leer toda la operación y nada más. */
+  get esAuditor() { return this.real?.rol === "auditor" || this.rol === "auditor" }
   /**
    * Puede consultar todas las solicitudes: las áreas que pagan y contabilizan, y además
    * quien tenga el permiso de pólizas o el de consulta general (un director, por ejemplo).

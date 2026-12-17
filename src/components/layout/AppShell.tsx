@@ -7,6 +7,7 @@ import { UsuarioProvider } from "@/lib/UsuarioContext"
 import { useTheme } from "@/contexts/ThemeContext"
 import { ConfirmProvider } from "@/components/ui/Confirm"
 import { BRAND } from "@/lib/brand"
+import { Toast } from "@/components/ui/Toast"
 import { Avatar } from "@/components/ui/Avatar"
 import { SelectorIdentidad, AvisoDelegado } from "@/components/ui/Identidad"
 import type { LucideIcon } from "lucide-react"
@@ -24,6 +25,33 @@ interface NavGroup { label?: string; items: NavItem[] }
 
 const NAV_BY_ROL: Record<string, NavGroup[]> = {
   get demo() { return this.admin },
+  // Solo consulta: ve toda la operación, sin bandejas de trabajo ni captura de solicitudes
+  auditor: [
+    { items: [{ id:"workflow", label:"Workflow", icon: LayoutDashboard, href:"/dashboard" }]},
+    { label:"Operación", items: [
+      { id:"todas",    label:"Todas las sol.", icon: FolderOpen,     href:"/solicitudes/todas" },
+      { id:"liberar",  label:"Por liberar",    icon: Banknote,       href:"/tesoreria" },
+      { id:"pagados",  label:"Pagados",        icon: CircleCheckBig, href:"/tesoreria/pagados" },
+      { id:"deudores", label:"Deudores",       icon: Flag,           href:"/tesoreria/deudores" },
+    ]},
+    { label:"Contabilidad", items: [
+      { id:"polizas",          label:"Pólizas contables", icon: FileSpreadsheet, href:"/contador/polizas" },
+      { id:"trazabilidad",     label:"Trazabilidad",      icon: Search,          href:"/contador/trazabilidad" },
+      { id:"conciliacion-sat", label:"Conciliación SAT",  icon: GitCompare,      href:"/contador/conciliacion-sat" },
+    ]},
+    { label:"Catálogos", items: [
+      { id:"usuarios",   label:"Usuarios",         icon: Users,     href:"/admin/usuarios" },
+      { id:"centros",    label:"Centros",          icon: Building2, href:"/admin/centros" },
+      { id:"divisiones", label:"Divisiones SAP",   icon: Layers,    href:"/admin/divisiones" },
+      { id:"catalogo",   label:"Catálogo",         icon: BookOpen,  href:"/admin/catalogo" },
+      { id:"limites",    label:"Límites de gasto", icon: Gauge,     href:"/admin/limites" },
+      { id:"ajustes",    label:"Ajustes sistema",  icon: Settings,  href:"/admin/ajustes" },
+    ]},
+    { label:"Reportes", items: [
+      { id:"reportes", label:"Reportes", icon: BarChart3, href:"/admin/reportes" },
+    ]},
+    { items: [{ id:"perfil", label:"Mi perfil", icon: UserCircle, href:"/perfil" }]},
+  ],
   usuario: [
     { items: [{ id:"dashboard", label:"Inicio", icon: Home, href:"/dashboard" }]},
     { label:"Solicitudes", items: [
@@ -148,6 +176,13 @@ export function AppShell({ user, children }: Props) {
   const [textColor, setTextColor] = useState<string | null>(null)
   const [showColorPicker, setShowColorPicker] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
+  const [soloConsulta, setSoloConsulta] = useState<string | null>(null)
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>
+    const avisar = (e: Event) => { setSoloConsulta(`⚠ ${(e as CustomEvent).detail}`); clearTimeout(t); t = setTimeout(() => setSoloConsulta(null), 5000) }
+    window.addEventListener("vz-solo-consulta", avisar)
+    return () => { window.removeEventListener("vz-solo-consulta", avisar); clearTimeout(t) }
+  }, [])
 
   const isActive = (href: string) => {
     // Rutas que requieren match exacto (rutas "índice" con hijos)
@@ -372,6 +407,13 @@ export function AppShell({ user, children }: Props) {
 
       {/* MAIN */}
       <main style={mainStyle}>
+        <Toast message={soloConsulta}/>
+        {user.rol === "auditor" && (
+          <div className="demo-strip" role="note">
+            <Eye size={14} strokeWidth={2}/>
+            <span><b>Rol auditor.</b> Consulta de toda la operación; no se pueden crear ni modificar solicitudes, pagos ni catálogos.</span>
+          </div>
+        )}
         {user.rol === "demo" && (
           <div className="demo-strip" role="note">
             <Eye size={14} strokeWidth={2}/>

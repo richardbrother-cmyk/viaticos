@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client"
 import { fmtMXN } from "@/lib/format"
 import { generarPolizas, agruparPorPoliza, aSolicitudPoliza, type GrupoPoliza } from "@/lib/polizas"
 import { useCatalogos } from "@/hooks/useCatalogos"
+import { useUsuario } from "@/lib/UsuarioContext"
 import type { Solicitud, PolizaLinea } from "@/types"
 import { Search, Download, CheckCircle2, AlertTriangle, ChevronUp, ChevronDown } from "lucide-react"
 import { StatCards } from "@/components/ui/StatCards"
@@ -18,6 +19,7 @@ import { SkeletonList } from "@/components/ui/Skeleton"
 
 export default function ContadorPolizasPage() {
   const { catalogoGastos, centros, usuarios, loaded } = useCatalogos()
+  const soloConsulta = useUsuario().rol === "auditor"
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
   const [loadingData, setLoadingData] = useState(true)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -213,17 +215,17 @@ export default function ContadorPolizasPage() {
                 {/* Captura en SAP */}
                 <div style={{ padding: "10px 16px", borderTop: "1px solid var(--border)", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", background: cap ? "var(--accent-soft)" : "transparent" }}>
                   <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
-                    <input type="checkbox" checked={!!cap} disabled={marcando === folio}
+                    <input type="checkbox" checked={!!cap} disabled={soloConsulta || marcando === folio}
                       aria-label={`Póliza de ${folio} capturada en SAP`}
                       onChange={e => marcar(folio, e.target.checked)} style={{ width: 18, height: 18 }}/>
                     Capturada en SAP
                   </label>
                   <input className="input mono" placeholder="No. de documento SAP" aria-label={`Documento SAP de ${folio}`}
-                    value={docs[folio] ?? cap?.doc ?? ""} disabled={marcando === folio}
+                    value={docs[folio] ?? cap?.doc ?? ""} disabled={soloConsulta || marcando === folio}
                     onChange={e => setDocs(prev => ({ ...prev, [folio]: e.target.value }))}
                     onKeyDown={e => { if (e.key === "Enter") marcar(folio, true) }}
                     style={{ width: 200, fontSize: 13 }}/>
-                  {(!cap || (docs[folio] !== undefined && docs[folio].trim() !== cap.doc)) && (
+                  {!soloConsulta && (!cap || (docs[folio] !== undefined && docs[folio].trim() !== cap.doc)) && (
                     <button type="button" className="btn sm primary" disabled={marcando === folio || !(docs[folio] ?? "").trim()} onClick={() => marcar(folio, true)}>
                       {marcando === folio ? "Guardando…" : cap ? "Actualizar documento" : "Marcar capturada"}
                     </button>

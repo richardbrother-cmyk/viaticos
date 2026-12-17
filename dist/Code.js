@@ -391,8 +391,13 @@ var App = (() => {
     get esAdmin() {
       return this.rol === "admin" || this.rol === "demo";
     }
+    /** Staff para consultar: el auditor ve todo igual que las áreas, pero no escribe (ver `despachar`). */
     get esStaff() {
-      return ["admin", "demo", "tesoreria", "contador"].includes(this.rol);
+      return ["admin", "demo", "tesoreria", "contador", "auditor"].includes(this.rol);
+    }
+    /** Rol de solo consulta: puede leer toda la operación y nada más. */
+    get esAuditor() {
+      return this.real?.rol === "auditor" || this.rol === "auditor";
     }
     /**
      * Puede consultar todas las solicitudes: las áreas que pagan y contabilizan, y además
@@ -867,7 +872,7 @@ var App = (() => {
   }
 
   // server/core/importar.ts
-  var ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"];
+  var ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo", "auditor"];
   var MAX_FILAS = 1e3;
   var txt = (v) => String(v ?? "").trim();
   var siNo = (v, porDefecto) => {
@@ -1426,7 +1431,7 @@ ${html}
   }
 
   // server/core/actions.ts
-  var ROLES2 = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"];
+  var ROLES2 = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo", "auditor"];
   var EXT_PERMITIDAS = /\.(xml|pdf|png|jpe?g|webp|heic|heif|gif)$/i;
   var MAX_BASE64 = 14 * 1024 * 1024;
   var ErrorAccion = class extends Error {
@@ -1796,6 +1801,14 @@ Enviado por ${c.yo.nombre}.`,
   function soloLectura(reqs) {
     return reqs.every((r) => r.fn === "boot" || r.fn === "urlsDeArchivos" || r.fn === "validarSat" || r.fn === "recordatorios" && !r.args?.enviar && !r.args?.polizas || (r.fn === "importarUsuarios" || r.fn === "importarSaldos") && !r.args?.aplicar || r.fn === "q" && r.args?.op === "select");
   }
+  function permitidoAlAuditor(r) {
+    if (["boot", "urlsDeArchivos", "zipComprobantes", "preferenciaCorreo"].includes(r.fn)) return true;
+    if (r.fn === "subir") return /^reportes\//.test(String(r.args?.ruta || ""));
+    if (r.fn !== "q") return false;
+    const q = r.args;
+    return q?.op === "select" || q?.table === "notificaciones" && (q.op === "update" || q.op === "delete");
+  }
+  var MSG_AUDITOR = "El rol auditor es solo de consulta: no puede crear ni modificar informaci\xF3n";
   function despachar(p, reqs) {
     let c;
     try {
@@ -1811,6 +1824,7 @@ Enviado por ${c.yo.nombre}.`,
         } catch (e) {
           if (r.fn !== "boot") throw e;
         }
+        if (c.esAuditor && !permitidoAlAuditor(r)) throw new ErrorAccion(MSG_AUDITOR);
         if (r.fn === "q") return { data: ejecutar(c, r.args) };
         const f = ACCIONES[r.fn];
         if (!f) return { error: `Funci\xF3n desconocida: ${r.fn}` };

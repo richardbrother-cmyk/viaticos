@@ -273,13 +273,13 @@ export default function DashboardPage() {
                                 Liberar pago
                               </button>
                             )}
-                            {s.status==="liberado"&&s.tipo==="anticipo"&&(
+                            {s.status==="liberado"&&s.tipo==="anticipo"&&userRol!=="auditor"&&(
                               <button className="btn sm primary"
                                 onClick={()=>router.push(`/solicitudes/comprobacion?anticipo=${s.id}`)}>
                                 <Paperclip size={14} strokeWidth={2}/>Comprobar
                               </button>
                             )}
-                            {s.status==="parcial"&&s.tipo==="anticipo"&&(
+                            {s.status==="parcial"&&s.tipo==="anticipo"&&userRol!=="auditor"&&(
                               <button className="btn sm"
                                 style={{background:"var(--warn)",border:"none",color:"#1f1300",fontWeight:600}}
                                 onClick={()=>router.push(`/solicitudes/comprobacion?anticipo=${s.id}`)}>

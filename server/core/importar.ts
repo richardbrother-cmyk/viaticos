@@ -14,7 +14,7 @@ export const COLUMNAS_USUARIOS = [
   "gerente_numero_empleado", "administrado_por_numero_empleado", "clabe", "banco", "acceso_polizas", "ver_todo", "ver_arbol", "divisiones_admin", "activo",
 ] as const
 
-const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"]
+const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo", "auditor"]
 const MAX_FILAS = 1000
 const txt = (v: any) => String(v ?? "").trim()
 const siNo = (v: any, porDefecto: boolean): boolean | null => {

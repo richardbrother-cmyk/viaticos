@@ -20,6 +20,7 @@ const aISO = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStar
 
 export default function TesoreriaLiberarPage() {
   const yo = useUsuario()
+  const soloConsulta = yo.rol === "auditor"
   const [todas, setTodas] = useState<Solicitud[]>([])
   const [autorizo, setAutorizo] = useState<Record<string,string>>({})
   const [busqueda, setBusqueda] = useState("")
@@ -122,7 +123,7 @@ export default function TesoreriaLiberarPage() {
     setTimeout(() => setToast(null), 6000)
   }
 
-  const toggle = (id: string) => setSelected(prev => {
+  const toggle = (id: string) => !soloConsulta && setSelected(prev => {
     const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n
   })
   const toggleAll = () => setSelected(
@@ -168,13 +169,13 @@ export default function TesoreriaLiberarPage() {
     const u = usuarios[s.usuario]
     return (
       <div key={s.id} className="card"
-        style={{ marginBottom:8, cursor:"pointer",
+        style={{ marginBottom:8, cursor: soloConsulta ? "default" : "pointer",
           borderColor: selected.has(s.id) ? "var(--accent)" : "var(--border)",
           background: selected.has(s.id) ? "var(--accent-soft)" : "var(--surface)" }}
         onClick={() => toggle(s.id)}>
         <div style={{ display:"flex", gap:12, alignItems:"center" }}>
-          <input type="checkbox" checked={selected.has(s.id)} onChange={() => toggle(s.id)}
-            onClick={e => e.stopPropagation()} style={{ flexShrink:0 }}/>
+          {!soloConsulta && <input type="checkbox" checked={selected.has(s.id)} onChange={() => toggle(s.id)}
+            onClick={e => e.stopPropagation()} style={{ flexShrink:0 }}/>}
           <TipoBadge tipo={s.tipo}/>
           <div style={{ flex:1, minWidth:0 }}>
             {/* Usuario */}
@@ -211,7 +212,7 @@ export default function TesoreriaLiberarPage() {
     <>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Liberar pagos</h1>
+          <h1 className="page-title">{soloConsulta ? "Pagos por liberar" : "Liberar pagos"}</h1>
           <div className="page-sub">{hayFiltros ? `${solicitudes.length} de ${todas.length}` : solicitudes.length} autorizadas pendientes de dispersión, {fmtMXN(totalVisible)} en total{alcance.length > 0 && ` · ${alcance.length === 1 ? "división" : "divisiones"} ${alcance.join(", ")}`}</div>
         </div>
         <SegmentedNav items={TESORERIA_TABS} ariaLabel="Vistas de tesorería"/>
@@ -276,9 +277,9 @@ export default function TesoreriaLiberarPage() {
         <EmptyState icon={CheckCircle2} tone="success" title="Todo liberado" text="No hay pagos pendientes de dispersión."/>
       ) : (
         <>
-          <button className="btn ghost" style={{ fontSize:12, marginBottom:12 }} onClick={toggleAll}>
+          {!soloConsulta && <button className="btn ghost" style={{ fontSize:12, marginBottom:12 }} onClick={toggleAll}>
             {selected.size === solicitudes.length ? "Deseleccionar todo" : hayFiltros ? "Seleccionar lo que se ve" : "Seleccionar todo"}
-          </button>
+          </button>}
           {anticipos.length > 0 && (
             <div style={{ marginBottom:16 }}>
               <div style={{ fontSize:11, fontWeight:600, textTransform:"uppercase",

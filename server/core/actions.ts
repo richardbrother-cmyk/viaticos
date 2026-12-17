@@ -7,7 +7,7 @@ import type { Row } from "./schema"
 import { importarUsuarios, importarSaldos } from "./importar"
 import { recordatoriosAnticipos, recordatoriosPendientes, recordatoriosPolizas } from "./recordatorios"
 
-const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"]
+const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo", "auditor"]
 const EXT_PERMITIDAS = /\.(xml|pdf|png|jpe?g|webp|heic|heif|gif)$/i
 const MAX_BASE64 = 14 * 1024 * 1024 // ~10 MB de archivo
 
@@ -381,6 +381,19 @@ export function soloLectura(reqs: Peticion[]): boolean {
     || (r.fn === "q" && (r.args as Consulta)?.op === "select"))
 }
 
+/**
+ * El auditor consulta toda la operación y no modifica nada. Solo se le deja lo que no cambia la
+ * operación: leer, abrir y descargar archivos, guardar los reportes que genera y sus propios avisos.
+ */
+function permitidoAlAuditor(r: Peticion): boolean {
+  if (["boot", "urlsDeArchivos", "zipComprobantes", "preferenciaCorreo"].includes(r.fn)) return true
+  if (r.fn === "subir") return /^reportes\//.test(String(r.args?.ruta || ""))
+  if (r.fn !== "q") return false
+  const q = r.args as Consulta
+  return q?.op === "select" || (q?.table === "notificaciones" && (q.op === "update" || q.op === "delete"))
+}
+export const MSG_AUDITOR = "El rol auditor es solo de consulta: no puede crear ni modificar información"
+
 export function despachar(p: Platform, reqs: Peticion[]): Respuesta[] {
   let c: Ctx
   try { c = new Ctx(p) } catch (e: any) {
@@ -391,6 +404,7 @@ export function despachar(p: Platform, reqs: Peticion[]): Respuesta[] {
     try {
       // Al arrancar se tolera un "como" que ya no es válido: simplemente se entra con la cuenta propia
       try { c.actuarComo(r.como) } catch (e) { if (r.fn !== "boot") throw e }
+      if (c.esAuditor && !permitidoAlAuditor(r)) throw new ErrorAccion(MSG_AUDITOR)
       if (r.fn === "q") return { data: ejecutar(c, r.args) }
       const f = ACCIONES[r.fn]
       if (!f) return { error: `Función desconocida: ${r.fn}` }

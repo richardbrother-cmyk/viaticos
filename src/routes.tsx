@@ -41,10 +41,14 @@ import AdminReportes from "@/app/(app)/admin/reportes/page"
 /** Roles que pueden entrar a cada área. Debe coincidir con NAV_BY_ROL en AppShell. */
 export const AREA_ROLES = {
   admin:     ["admin", "demo"],
+  /** Catálogos y reportes de administración, que el auditor también consulta */
+  consulta:  ["admin", "demo", "auditor"],
   gerente:   ["gerente", "admin", "demo"],
-  tesoreria: ["tesoreria", "admin", "demo"],
-  contador:  ["contador", "admin", "demo"],
-  todas:     ["tesoreria", "contador", "admin", "demo"],
+  tesoreria: ["tesoreria", "admin", "demo", "auditor"],
+  contador:  ["contador", "admin", "demo", "auditor"],
+  todas:     ["tesoreria", "contador", "admin", "demo", "auditor"],
+  /** Quien captura solicitudes: todos menos el auditor */
+  captura:   ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"],
 } as const
 
 interface Ruta {
@@ -57,13 +61,13 @@ const RUTAS: Ruta[] = [
   { path: "/dashboard", page: Dashboard },
   { path: "/perfil", page: Perfil },
   { path: "/notificaciones", page: Notificaciones },
-  { path: "/solicitudes", page: Solicitudes },
-  { path: "/solicitudes/anticipo", page: Anticipo },
-  { path: "/solicitudes/reembolso", page: Reembolso },
-  { path: "/solicitudes/comprobacion", page: Comprobacion },
-  { path: "/solicitudes/cierre", page: Cierre },
+  { path: "/solicitudes", page: Solicitudes, roles: AREA_ROLES.captura },
+  { path: "/solicitudes/anticipo", page: Anticipo, roles: AREA_ROLES.captura },
+  { path: "/solicitudes/reembolso", page: Reembolso, roles: AREA_ROLES.captura },
+  { path: "/solicitudes/comprobacion", page: Comprobacion, roles: AREA_ROLES.captura },
+  { path: "/solicitudes/cierre", page: Cierre, roles: AREA_ROLES.captura },
   { path: "/solicitudes/todas", page: Todas, roles: AREA_ROLES.todas, permiso: "ver_todo" },
-  { path: "/solicitudes/:id/corregir", page: Corregir },
+  { path: "/solicitudes/:id/corregir", page: Corregir, roles: AREA_ROLES.captura },
   { path: "/solicitudes/:id", page: Detalle },
   { path: "/gerente", page: Gerente, roles: AREA_ROLES.gerente },
   { path: "/gerente/equipo", page: GerenteEquipo, roles: AREA_ROLES.gerente },
@@ -81,13 +85,13 @@ const RUTAS: Ruta[] = [
   { path: "/admin/validar", page: AdminValidar, roles: AREA_ROLES.admin },
   { path: "/admin/bandeja", page: AdminBandeja, roles: AREA_ROLES.admin },
   { path: "/admin/liberar", page: AdminLiberar, roles: AREA_ROLES.admin },
-  { path: "/admin/usuarios", page: AdminUsuarios, roles: AREA_ROLES.admin },
-  { path: "/admin/centros", page: AdminCentros, roles: AREA_ROLES.admin },
-  { path: "/admin/divisiones", page: AdminDivisiones, roles: AREA_ROLES.admin },
-  { path: "/admin/catalogo", page: AdminCatalogo, roles: AREA_ROLES.admin },
-  { path: "/admin/limites", page: AdminLimites, roles: AREA_ROLES.admin },
-  { path: "/admin/ajustes", page: AdminAjustes, roles: AREA_ROLES.admin },
-  { path: "/admin/reportes", page: AdminReportes, roles: AREA_ROLES.admin },
+  { path: "/admin/usuarios", page: AdminUsuarios, roles: AREA_ROLES.consulta },
+  { path: "/admin/centros", page: AdminCentros, roles: AREA_ROLES.consulta },
+  { path: "/admin/divisiones", page: AdminDivisiones, roles: AREA_ROLES.consulta },
+  { path: "/admin/catalogo", page: AdminCatalogo, roles: AREA_ROLES.consulta },
+  { path: "/admin/limites", page: AdminLimites, roles: AREA_ROLES.consulta },
+  { path: "/admin/ajustes", page: AdminAjustes, roles: AREA_ROLES.consulta },
+  { path: "/admin/reportes", page: AdminReportes, roles: AREA_ROLES.consulta },
 ]
 
 export interface Coincidencia { ruta: Ruta; params: Record<string, string> }

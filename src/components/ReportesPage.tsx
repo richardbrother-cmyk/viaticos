@@ -84,7 +84,7 @@ export default function ReportesPage() {
   const [bucketSel,  setBucketSel]  = useState<string | null>(null)  // bucket name for antiguedad filter
   const router = useRouter()
   const yo = useUsuario() as { rol: string; acceso_polizas?: boolean }
-  const veCaptura = ["admin", "demo", "contador"].includes(yo.rol) || yo.acceso_polizas === true
+  const veCaptura = ["admin", "demo", "contador", "auditor"].includes(yo.rol) || yo.acceso_polizas === true
   const abrirSolicitud = (id: string) => router.push(`/solicitudes/${id}`)
   const [deudorAbierto, setDeudorAbierto] = useState<string | null>(null)
   const [areaAbierta,   setAreaAbierta]   = useState<string | null>(null)

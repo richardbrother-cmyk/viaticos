@@ -773,3 +773,25 @@ describe("aviso de pólizas pendientes de capturar", () => {
     expect(recordatoriosPolizas(plat("2026-12-18"), { simular: true }).polizas).toBe(antes - 1)
   })
 })
+
+describe("rol auditor", () => {
+  it("consulta todo y no puede escribir nada de la operación", async () => {
+    const { MSG_AUDITOR } = await import("../server/core/actions")
+    store.insert("usuarios", [{ ...store.rows("usuarios")[0], id: "aud", nombre: "Ana Auditora", correo: "aud@demo.test", rol: "auditor", numero_empleado: "9999", gerente_id: null }])
+    como("aud")
+    const falla = (f: () => any) => { try { f(); return null } catch (e: any) { return e.message } }
+    expect(q({ table: "solicitudes", op: "select", select: "id,status" }).data.length).toBe(store.rows("solicitudes").filter(s => s.status !== "borrador").length)
+    expect(q({ table: "bitacora", op: "select" }).data.length).toBeGreaterThan(0)
+    expect(q({ table: "usuarios", op: "select", select: "id,clabe" }).data.some((u: any) => u.clabe)).toBe(true)
+    const antes = JSON.stringify(store.rows("solicitudes"))
+    expect(falla(() => q({ table: "solicitudes", op: "insert", values: { id: "ANT-X", tipo: "anticipo", usuario_id: "aud", monto: 100, status: "solicitado", concepto: "x", fecha: new Date().toISOString() } }))).toBe(MSG_AUDITOR)
+    expect(falla(() => q({ table: "solicitudes", op: "update", values: { status: "liberado" }, filters: [eq("status", "validado")] }))).toBe(MSG_AUDITOR)
+    expect(falla(() => q({ table: "centros", op: "insert", values: { id: "Z", nombre: "Z" } }))).toBe(MSG_AUDITOR)
+    expect(falla(() => q({ table: "bitacora", op: "insert", values: { solicitud_id: "ANT-2026-1004", accion: "x" } }))).toBe(MSG_AUDITOR)
+    for (const fn of ["adminUsuarios", "marcarPoliza", "cambiarCuenta", "avisar", "recordatorios", "importarUsuarios", "borrarArchivos"])
+      expect(falla(() => llamar(fn, {}))).toBe(MSG_AUDITOR)
+    expect(falla(() => llamar("subir", { ruta: "CMP-1/x.pdf", nombre: "x.pdf", mime: "application/pdf", base64: "AAAA" }))).toBe(MSG_AUDITOR)
+    expect(falla(() => llamar("subir", { ruta: "reportes/x.pdf", nombre: "x.pdf", mime: "application/pdf", base64: "AAAA" }))).toBeNull()
+    expect(JSON.stringify(store.rows("solicitudes"))).toBe(antes)
+  })
+})

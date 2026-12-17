@@ -22,6 +22,7 @@ export function puedeResetearPassword(rol?: string | null): boolean {
 /** True si el rol puede crear usuarios con el rol indicado (el servidor aplica la misma regla) */
 export function puedeAsignarRol(rolActual?: string | null, rolNuevo?: string | null): boolean {
   if (esDemo(rolActual)) return rolNuevo === "usuario"
+  if (rolNuevo === "auditor") return rolActual === "admin"
   return true
 }
 
@@ -30,7 +31,12 @@ export function rolesAsignables(rolActual?: string | null, todos: readonly strin
   return todos.filter(r => puedeAsignarRol(rolActual, r))
 }
 
-export const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo"] as const
+export const ROLES = ["usuario", "gerente", "tesoreria", "contador", "admin", "demo", "auditor"] as const
+
+/** Rol de solo consulta: ve toda la operación y no crea ni modifica nada (el servidor lo impide). */
+export function esAuditor(rol?: string | null): boolean {
+  return rol === "auditor"
+}
 
 /** Mensaje estándar para mostrar en toast cuando se bloquea */
 export const MSG_DEMO_BLOQUEADO = "Modo demo: esta acción no está permitida para usuarios invitados"

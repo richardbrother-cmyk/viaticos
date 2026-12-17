@@ -10,7 +10,7 @@ import { SkeletonPage } from "@/components/ui/Skeleton"
 import { Building2, Users, Landmark, Info } from "lucide-react"
 
 const ROL_LABEL: Record<string, string> = {
-  admin: "Administración", gerente: "Gerente", tesoreria: "Tesorería", contador: "Contador", usuario: "Colaborador", demo: "Invitado (demo)",
+  admin: "Administración", gerente: "Gerente", tesoreria: "Tesorería", contador: "Contador", usuario: "Colaborador", demo: "Invitado (demo)", auditor: "Auditor (solo consulta)",
 }
 
 export default function PerfilPage() {

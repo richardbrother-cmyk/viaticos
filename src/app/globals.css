@@ -810,6 +810,7 @@ a.btn, a.btn:hover, a.nav-item { text-decoration: none; }
 .badge.rol.gerente { background: var(--success-soft); color: var(--success); }
 .badge.rol.tesoreria { background: color-mix(in srgb, var(--st-blue) 14%, transparent); color: var(--st-blue); }
 .badge.rol.contador { background: color-mix(in srgb, var(--st-violet) 14%, transparent); color: var(--st-violet); }
+.badge.rol.auditor { background: color-mix(in srgb, var(--st-violet) 14%, transparent); color: var(--st-violet); }
 .badge.rol.demo { background: var(--warn-soft); color: var(--warn); }
 
 /* ── Avisos de notificaciones push ────────────────────────────────────────── */

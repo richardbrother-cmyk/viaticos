@@ -61,6 +61,7 @@ export function datosDemo(): Record<string, Row[]> {
       // Sin correo: sus viáticos los captura Teresa
       u("oscar", "Óscar López", "usuario", { correo: null, gerente_id: "gerente", administrado_por: "tesoreria", centro_id: "CB-200", clabe: "014180655012345678", banco: "Santander" }),
       u("contador", "Conrado Contador", "contador"),
+      u("auditor", "Aurora Auditora", "auditor"),
     ],
     solicitudes: [
       s("ANT-2026-1001", "anticipo", "Visita a clientes en Monterrey", "usuario", 8500, "solicitado", 1, { saldo_pendiente: 8500 }),

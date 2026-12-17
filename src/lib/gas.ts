@@ -38,6 +38,12 @@ async function enviar(reqs: Peticion[]): Promise<Respuesta[]> {
   throw new Error("Sin conexión con el servidor de Apps Script")
 }
 
+/** Varias pantallas no muestran el error de un guardado: el rechazo al auditor se avisa siempre, desde un solo lugar. */
+function error(msg: string): Error {
+  if (/auditor es solo de consulta/.test(msg) && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("vz-solo-consulta", { detail: msg }))
+  return new Error(msg)
+}
+
 async function vaciar() {
   const lote = cola; cola = []; reloj = null
   try {
@@ -45,7 +51,7 @@ async function vaciar() {
     lote.forEach((x, i) => {
       const r = res[i]
       if (!r) x.falla(new Error("Sin respuesta del servidor"))
-      else if (r.error != null) x.falla(new Error(r.error))
+      else if (r.error != null) x.falla(error(r.error))
       else x.ok(r.data)
     })
   } catch (e) {
@@ -58,7 +64,7 @@ export function llamar<T = any>(fn: string, args?: unknown, solo = false): Promi
   if (solo) {
     return enviar([{ fn, args, como }]).then(([r]) => {
       if (!r) throw new Error("Sin respuesta del servidor")
-      if (r.error != null) throw new Error(r.error)
+      if (r.error != null) throw error(r.error)
       return r.data as T
     })
   }
