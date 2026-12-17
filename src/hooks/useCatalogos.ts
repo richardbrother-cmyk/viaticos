@@ -18,7 +18,7 @@ export function useCatalogos() {
     if (centrosRes.error || cuentasRes.error || usuariosRes.error) return
 
     catalogos.centros = (centrosRes.data || []).map((c) => ({
-      id: c.id, nombre: c.nombre, depto: c.depto, division: c.division,
+      id: c.id, nombre: c.nombre, depto: c.depto, division: c.division, ceco: c.ceco || null,
     }))
     catalogos.catalogoGastos = (cuentasRes.data || []).map((c) => ({
       cuenta: c.cuenta, nombre: c.nombre, grupo: c.grupo, activo: c.activo,

@@ -102,3 +102,21 @@ describe("pólizas: excedente y división", () => {
     expect(folios("4106")).toEqual(["ANT-B"]); expect(folios("4105")).toEqual(["ANT-A"])
   })
 })
+
+describe("centro de costo", () => {
+  it("lleva la división del empleado dentro del código", async () => {
+    const { centroDeCosto } = await import("../src/lib/polizas")
+    expect(centroDeCosto({ id: "X", ceco: "1141050601" }, "4105")).toBe("1141050601")
+    expect(centroDeCosto({ id: "X", ceco: "1141050601" }, "4106")).toBe("1141060601")
+    expect(centroDeCosto({ id: "X", ceco: "1141050601" }, "4111")).toBe("1141110601")
+    expect(centroDeCosto({ id: "100030001" }, "4113")).toBe("1141130501") // tabla de respaldo por clave
+    expect(centroDeCosto({ id: "OTRO" }, "4105")).toBe("")
+  })
+  it("va en las cuentas de gasto y no en el deudor", () => {
+    const l = generarPolizas([sol({ id: "REE-CC", tipo: "reembolso", usuario: "u3", monto: 100, status: "comprobado",
+      cfdi: [{ cuenta: "6001", total: 100, concepto: "Hotel" }] })] as any,
+      [{ id: "u3", numeroEmpleado: "900", nombre: "Otra División", centro: "CB-1", division: "4106" }] as any,
+      [{ id: "CB-1", nombre: "Admin", ceco: "1141050601" }] as any, [], filtros)
+    expect(l.map(x => [x.cuenta, x.ceco])).toEqual([["6001", "1141060601"], ["Z00900", ""]])
+  })
+})

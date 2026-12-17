@@ -18,6 +18,22 @@ export function claveProveedor(numeroEmpleado?: string | null): string {
   return n ? "Z" + n.padStart(5, "0") : ""
 }
 
+/** Centros de costo SAP por clave de centro (en la división 4105). Lo capturado en el catálogo de centros manda sobre esta tabla. */
+export const CECO_BASE: Record<string, string> = {
+  "100010009": "1141050601", "100020002": "1141050201", "100020007": "1141050101", "100020008": "1141050102",
+  "100020010": "1141050103", "100020011": "1141050106", "100020012": "1141050104", "100020017": "1141050301",
+  "100030001": "1141130501", "100030002": "1141050502", "100030033": "1141060506",
+}
+/**
+ * Centro de costo del gasto: el del área con la división del empleado dentro del código.
+ * 1141050601 (Administración en 4105) es 1141060601 en la 4106 y 1141110601 en la 4111.
+ */
+export function centroDeCosto(centro: { id: string; ceco?: string | null } | undefined, division: string): string {
+  const base = String(centro?.ceco || (centro ? CECO_BASE[centro.id] : "") || "").replace(/\s/g, "")
+  if (!base) return ""
+  return /^\d{10}$/.test(base) && /^\d{4}$/.test(division) ? base.slice(0, 2) + division + base.slice(6) : base
+}
+
 const esCierreDe = (s: Solicitud) => !!(s.esCierre || (s.concepto && s.concepto.includes("[CIERRE]")))
 export const grupoDe = (s: Solicitud): GrupoPoliza => (s.tipo === "anticipo" || esCierreDe(s) ? "anticipos" : "gastos")
 
@@ -64,7 +80,8 @@ export function generarPolizas(
     const polRef = `POL-${String(numPoliza).padStart(4, "0")}`
     // La cuenta del deudor es Z + el número de empleado a 5 dígitos (Z03062); si aún no lo tiene capturado se avisa en la propia póliza
     const cuentaDeudor = claveProveedor(u.numeroEmpleado) || "SIN-NUMERO"
-    const base = { poliza: polRef, folio: s.id, fecha: fechaFmt, centro: centroId, area: c?.nombre || centroId, claveProveedor: claveProveedor(u.numeroEmpleado) }
+    const base = { poliza: polRef, folio: s.id, fecha: fechaFmt, centro: centroId, area: c?.nombre || centroId,
+      ceco: centroDeCosto(c, u.division || "4105") || "SIN-CECO", claveProveedor: claveProveedor(u.numeroEmpleado) }
 
     if (s.tipo === "anticipo") {
       const division = u.division || "4105"
@@ -173,7 +190,8 @@ export function generarPolizas(
     numPoliza++
   })
 
-  return lineas
+  // El centro de costo va en las cuentas de gasto; el deudor y bancos no lo llevan
+  return lineas.map(l => (/^(Z\d+|SIN-NUMERO)$/.test(l.cuenta) || /^111/.test(l.cuenta) ? { ...l, ceco: "" } : l))
 }
 
 // Group lineas by poliza reference

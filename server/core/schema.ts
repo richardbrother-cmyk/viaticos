@@ -28,7 +28,7 @@ export const SCHEMA: Record<string, TableDef> = {
   },
   centros: {
     pk: "id",
-    cols: { id: "s", nombre: "s", depto: "s", division: "s", activo: "b" },
+    cols: { id: "s", nombre: "s", depto: "s", division: "s", ceco: "s", activo: "b" },
     defaults: { activo: true },
   },
   divisiones: {

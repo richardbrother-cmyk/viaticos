@@ -28,6 +28,8 @@ export interface Centro {
   nombre: string
   depto: string
   division: string
+  /** Centro de costo SAP del área, tal como es en la división 4105 */
+  ceco?: string | null
 }
 
 export interface CuentaContable {
@@ -111,6 +113,8 @@ export interface PolizaLinea {
   fecha: string
   centro: string
   area: string
+  /** Centro de costo SAP ya con la división del empleado; vacío en el renglón del deudor */
+  ceco: string
   division: string
   cuenta: string
   nombreCuenta: string

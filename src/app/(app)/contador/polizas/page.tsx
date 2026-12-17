@@ -109,9 +109,9 @@ export default function ContadorPolizasPage() {
   const nombreDe = (id: string | null) => usuarios.find(u => u.id === id)?.nombre || null
 
   const exportarCSV = () => {
-    const headers = ["Póliza","Folio","Fecha","Centro","División","Cuenta","Nombre Cuenta","T/D","Debe","Haber","Concepto","Proveedor","Clave proveedor","Capturada","Documento SAP"]
+    const headers = ["Póliza","Folio","Fecha","Centro de costo","División","Cuenta","Nombre Cuenta","T/D","Debe","Haber","Concepto","Proveedor","Clave proveedor","Capturada","Documento SAP"]
     const rows = polizas.flatMap(p => p.movs.map((l: PolizaLinea) => [
-      l.poliza, l.folio, l.fecha, l.centro, l.division,
+      l.poliza, l.folio, l.fecha, l.ceco, l.division,
       l.cuenta, l.nombreCuenta, l.tipo === "C" ? "Cargo" : "Abono",
       l.debe || "", l.haber || "", l.concepto, l.proveedor, l.claveProveedor,
       capturas[l.folio] ? "Sí" : "No", capturas[l.folio]?.doc || "",
@@ -256,7 +256,7 @@ export default function ContadorPolizasPage() {
                     <table className="t cards">
                       <thead>
                         <tr>
-                          <th>Cuenta</th><th>Descripción</th><th>T/D</th>
+                          <th>Cuenta</th><th>Descripción</th><th>Centro de costo</th><th>T/D</th>
                           <th className="num">Debe</th><th className="num">Haber</th>
                           <th>Concepto</th>
                         </tr>
@@ -268,6 +268,7 @@ export default function ContadorPolizasPage() {
                           }}>
                             <td className="mono cell-sub" style={{ fontSize: 11 }}>{l.cuenta}</td>
                             <td className="cell-title" style={{ fontSize: 12 }}>{l.nombreCuenta}</td>
+                            <td className="mono" data-label="Centro de costo" style={{ fontSize: 11, color: l.ceco === "SIN-CECO" ? "var(--danger)" : undefined }}>{l.ceco || "—"}</td>
                             <td className="cell-sub" style={{ fontSize: 11, fontWeight: 600,
                               color: l.tipo === "C" ? "var(--success)" : "var(--accent)" }}>
                               {l.tipo === "C" ? "Cargo" : "Abono"}
@@ -281,7 +282,7 @@ export default function ContadorPolizasPage() {
                       </tbody>
                       <tfoot>
                         <tr style={{ fontWeight: 700, borderTop: "2px solid var(--border)" }}>
-                          <td colSpan={3} style={{ textAlign: "right", padding: "8px 12px", fontSize: 12 }}>Total</td>
+                          <td colSpan={4} style={{ textAlign: "right", padding: "8px 12px", fontSize: 12 }}>Total</td>
                           <td className="num">{fmtMXN(p.debe)}</td>
                           <td className="num">{fmtMXN(p.haber)}</td>
                           <td />

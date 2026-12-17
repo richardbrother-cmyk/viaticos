@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/client"
 import { Toast } from "@/components/ui/Toast"
 import { Dialog } from "@/components/ui/Dialog"
 import { Plus } from "lucide-react"
+import { CECO_BASE } from "@/lib/polizas"
 
 const DEPTOS = ["Operaciones","Administración","Ventas","Finanzas","Recursos Humanos","Sistemas","Dirección"]
 
@@ -28,10 +29,11 @@ export default function AdminCentrosPage() {
   const guardar = async () => {
     if (!editing) return
     if (!editing.id.trim() || !editing.nombre.trim()) { showToast("⚠ ID y nombre requeridos"); return }
+    if (editing.ceco && !/^\d{10}$/.test(String(editing.ceco).replace(/\s/g, ""))) { showToast("⚠ El centro de costo debe tener 10 dígitos"); return }
     setGuardando(true)
     const sb = createClient()
     const exists = centros.find(c => c.id === editing.id)
-    const row = { id: editing.id.toUpperCase().trim(), nombre: editing.nombre, depto: editing.depto, activo: editing.activo ?? true }
+    const row = { id: editing.id.toUpperCase().trim(), nombre: editing.nombre, depto: editing.depto, ceco: String(editing.ceco || "").replace(/\s/g, "") || null, activo: editing.activo ?? true }
     const { error } = exists
       ? await sb.from("centros").update(row).eq("id", editing.id)
       : await sb.from("centros").insert(row)
@@ -87,6 +89,12 @@ export default function AdminCentrosPage() {
               </div>
             ))}
             <div className="field">
+              <label>Centro de costo SAP</label>
+              <input className="input mono" inputMode="numeric" placeholder="Ej. 1141050601" value={editing.ceco ?? CECO_BASE[editing.id] ?? ""}
+                onChange={e=>setEditing({...editing,ceco:e.target.value})}/>
+              <div style={{fontSize:11,color:"var(--text-3)",marginTop:4}}>Captúralo como es en la 4105. En las pólizas la división del empleado sustituye esos dígitos: 1141050601 sale como 1141060601 en la 4106.</div>
+            </div>
+            <div className="field">
               <label>Departamento</label>
               <select className="select" value={editing.depto||""} onChange={e=>setEditing({...editing,depto:e.target.value})}>
                 {DEPTOS.map(d=><option key={d}>{d}</option>)}
@@ -101,13 +109,14 @@ export default function AdminCentrosPage() {
 
       <div className="card" style={{padding:0,overflow:"auto"}}>
         <table className="t cards" style={{minWidth:600}}>
-          <thead><tr><th>Clave</th><th>Nombre</th><th>Depto</th><th>Activo</th><th></th></tr></thead>
+          <thead><tr><th>Clave</th><th>Nombre</th><th>Depto</th><th>Centro de costo</th><th>Activo</th><th></th></tr></thead>
           <tbody>
             {filtrados.map((c:any)=>(
               <tr key={c.id} style={{opacity:c.activo?1:.5}}>
                 <td className="mono cell-sub" style={{fontWeight:700}}>{c.id}</td>
                 <td className="cell-title" style={{fontWeight:500}}>{c.nombre}</td>
                 <td data-label="Depto" style={{fontSize:12,color:"var(--text-3)"}}>{c.depto}</td>
+                <td className="mono" data-label="Centro de costo" style={{fontSize:12,color:(c.ceco||CECO_BASE[c.id])?undefined:"var(--danger)"}}>{c.ceco||CECO_BASE[c.id]||"Falta"}</td>
                 <td data-label="Activo"><span style={{fontSize:11,padding:"2px 8px",borderRadius:10,fontWeight:600,
                   background:c.activo?"var(--success-soft)":"var(--surface-2)",
                   color:c.activo?"var(--success)":"var(--text-3)"}}>{c.activo?"Activo":"Inactivo"}</span></td>

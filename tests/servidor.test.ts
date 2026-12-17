@@ -490,9 +490,9 @@ describe("almacén sobre Google Sheets", () => {
     t.insert("centros", [{ id: "E", nombre: "Centro E", activo: false }])
     const u = new SheetsStore(libro)
     expect(u.rows("centros")).toEqual([
-      { id: "C", nombre: "Cambiado", depto: null, division: null, activo: true, responsable: "Luis" },
-      { id: "D", nombre: "Centro D", depto: null, division: null, activo: true, responsable: null },
-      { id: "E", nombre: "Centro E", depto: null, division: null, activo: false, responsable: null },
+      { id: "C", nombre: "Cambiado", depto: null, division: null, ceco: null, activo: true, responsable: "Luis" },
+      { id: "D", nombre: "Centro D", depto: null, division: null, ceco: null, activo: true, responsable: null },
+      { id: "E", nombre: "Centro E", depto: null, division: null, ceco: null, activo: false, responsable: null },
     ])
   })
   it("el servidor completo funciona igual sobre hojas que en memoria", () => {
