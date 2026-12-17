@@ -795,3 +795,21 @@ describe("rol auditor", () => {
     expect(JSON.stringify(store.rows("solicitudes"))).toBe(antes)
   })
 })
+
+describe("reembolsos y captura en SAP", () => {
+  it("tesorería solo libera el reembolso que ya tiene su póliza capturada", () => {
+    const liberar = (id: string, status = "comprobado") => q({ table: "solicitudes", op: "update", values: { status }, filters: [eq("id", id)] })
+    const st = (id: string) => store.rows("solicitudes").find(s => s.id === id)!.status
+    const base = store.rows("solicitudes").find(s => s.id === "REE-2026-1002")!
+    store.insert("solicitudes", [{ ...base, id: "REE-2026-1009", status: "validado" }, { ...base, id: "REE-2026-1010", status: "validado", poliza_sap: "5100004821" }])
+    como("tesoreria")
+    expect(liberar("REE-2026-1009").error.message).toMatch(/póliza capturada en SAP/)
+    expect(st("REE-2026-1009")).toBe("validado")
+    liberar("REE-2026-1010"); expect(st("REE-2026-1010")).toBe("comprobado") // ya estaba capturado
+    como("contador"); llamar("marcarPoliza", { solicitudId: "REE-2026-1009", documento: "5100009999", capturada: true })
+    como("tesoreria")
+    liberar("REE-2026-1009"); expect(st("REE-2026-1009")).toBe("comprobado")
+    // Los anticipos no llevan póliza de gasto: se liberan igual que antes
+    liberar("ANT-2026-1004", "liberado"); expect(st("ANT-2026-1004")).toBe("liberado")
+  })
+})

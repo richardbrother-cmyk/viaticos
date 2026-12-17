@@ -246,6 +246,10 @@ const Reglas = {
       // Un tesorero con divisiones asignadas solo libera los pagos de esas divisiones
       if (c.rol === "tesoreria" && antes.status === "validado" && despues.status !== antes.status && !adminCubre(c.yo, dueno?.division))
         throw new ErrorApp(`Este pago es de la división ${dueno?.division || "sin división"}, que no tienes asignada (${divisionesDe(c.yo).join(", ")})`, "42501")
+      // Un reembolso se paga hasta que su póliza está capturada en SAP (el de excedente no lleva póliza propia)
+      if (antes.tipo === "reembolso" && antes.status === "validado" && ["comprobado", "liberado"].includes(despues.status)
+        && !antes.excedente_de && !String(antes.poliza_sap || "").trim())
+        throw new ErrorApp("Este reembolso todavía no tiene su póliza capturada en SAP: no se puede liberar", "42501")
       // El solicitante no puede aprobarse a sí mismo: los estados de aprobación
       // solo los ponen gerente, administración o tesorería.
       if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false

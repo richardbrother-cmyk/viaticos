@@ -7,7 +7,7 @@ import { fmtMXN, fmtFecha } from "@/lib/format"
 import { TipoBadge } from "@/components/ui/StatusBadge"
 import { SegmentedNav, TESORERIA_TABS } from "@/components/ui/SegmentedNav"
 import { EmptyState } from "@/components/ui/EmptyState"
-import { CheckCircle2, Check, PiggyBank, FileDown, ExternalLink, SearchX } from "lucide-react"
+import { CheckCircle2, Check, PiggyBank, AlertTriangle, FileDown, ExternalLink, SearchX } from "lucide-react"
 import { BUCKET_COMPROBANTES, urlFirmada } from "@/lib/archivos"
 import { Toast } from "@/components/ui/Toast"
 import { useUsuario } from "@/lib/UsuarioContext"
@@ -23,6 +23,8 @@ export default function TesoreriaLiberarPage() {
   const soloConsulta = yo.rol === "auditor"
   const [todas, setTodas] = useState<Solicitud[]>([])
   const [autorizo, setAutorizo] = useState<Record<string,string>>({})
+  const [polizas, setPolizas] = useState<Record<string, { doc: string; excedente: boolean }>>({})
+  const [filtroCaptura, setFiltroCaptura] = useState("todos")
   const [busqueda, setBusqueda] = useState("")
   const [filtroTipo, setFiltroTipo] = useState("todos")
   const [desde, setDesde] = useState("")
@@ -45,7 +47,7 @@ export default function TesoreriaLiberarPage() {
 
     const [solRes, usrRes, bitRes] = await Promise.all([
       sb.from("solicitudes")
-        .select("id, tipo, concepto, monto, fecha, status, usuario_id, saldo_pendiente, anticipo_ref")
+        .select("id, tipo, concepto, monto, fecha, status, usuario_id, saldo_pendiente, anticipo_ref, poliza_sap, excedente_de")
         .eq("status", "validado")
         .order("fecha", { ascending: true }),
       sb.from("usuarios").select("id, nombre, iniciales, rol, division, divisiones_admin, numero_empleado"),
@@ -55,6 +57,9 @@ export default function TesoreriaLiberarPage() {
     const usrMap: Record<string,any> = {}
     ;(usrRes.data||[]).forEach((u:any) => { usrMap[u.id] = u })
     setUsuarios(usrMap)
+    const pol: Record<string, { doc: string; excedente: boolean }> = {}
+    ;(solRes.data || []).forEach((s: any) => { pol[s.id] = { doc: String(s.poliza_sap || "").trim(), excedente: !!s.excedente_de } })
+    setPolizas(pol)
     const aut: Record<string,string> = {}
     ;(bitRes.data||[]).forEach((b:any) => { aut[b.solicitud_id] = usrMap[b.usuario_id]?.nombre || "" })
     setAutorizo(aut)
@@ -74,6 +79,11 @@ export default function TesoreriaLiberarPage() {
 
   useEffect(() => { load() }, [load])
 
+  /** Un reembolso lleva póliza propia (salvo el de excedente) y solo se libera cuando ya está capturada en SAP. */
+  const llevaPoliza = (s: Solicitud) => s.tipo === "reembolso" && !polizas[s.id]?.excedente
+  const capturado = (s: Solicitud) => !!polizas[s.id]?.doc
+  const liberable = (s: Solicitud) => !llevaPoliza(s) || capturado(s)
+
   // Lo que se ve tras los filtros; la selección y la liberación solo alcanzan a lo visible
   const solicitudes = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
@@ -81,13 +91,15 @@ export default function TesoreriaLiberarPage() {
       const d = aISO(s.fecha)
       if ((desde && d < desde) || (hasta && d > hasta)) return false
       if (filtroTipo !== "todos" && s.tipo !== filtroTipo) return false
+      if (filtroCaptura !== "todos" && (!llevaPoliza(s) || capturado(s) !== (filtroCaptura === "capturados"))) return false
       const u = usuarios[s.usuario]
       return !q || s.id.toLowerCase().includes(q) || (s.concepto || "").toLowerCase().includes(q)
         || (u?.nombre || "").toLowerCase().includes(q) || String(u?.numero_empleado || "").includes(q)
     })
-  }, [todas, usuarios, busqueda, filtroTipo, desde, hasta])
-  const selected = useMemo(() => new Set(solicitudes.filter(s => marcadas.has(s.id)).map(s => s.id)), [solicitudes, marcadas])
-  const hayFiltros = !!(busqueda.trim() || desde || hasta || filtroTipo !== "todos")
+  }, [todas, usuarios, polizas, busqueda, filtroTipo, filtroCaptura, desde, hasta])
+  const selected = useMemo(() => new Set(solicitudes.filter(s => marcadas.has(s.id) && liberable(s)).map(s => s.id)), [solicitudes, marcadas, polizas])
+  const hayFiltros = !!(busqueda.trim() || desde || hasta || filtroTipo !== "todos" || filtroCaptura !== "todos")
+  const sinCapturar = todas.filter(s => llevaPoliza(s) && !capturado(s)).length
   const rangoValido = !desde || !hasta || desde <= hasta
   const totalVisible = solicitudes.reduce((a, s) => a + s.monto, 0)
 
@@ -123,11 +135,15 @@ export default function TesoreriaLiberarPage() {
     setTimeout(() => setToast(null), 6000)
   }
 
-  const toggle = (id: string) => !soloConsulta && setSelected(prev => {
-    const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n
-  })
+  const toggle = (id: string) => {
+    if (soloConsulta) return
+    const s = todas.find(x => x.id === id)
+    if (s && !liberable(s)) { setToast("⚠ Este reembolso aún no tiene su póliza capturada en SAP"); setTimeout(() => setToast(null), 4000); return }
+    setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
+  }
+  const liberables = solicitudes.filter(liberable)
   const toggleAll = () => setSelected(
-    selected.size === solicitudes.length ? new Set() : new Set(solicitudes.map(s => s.id))
+    selected.size === liberables.length ? new Set() : new Set(liberables.map(s => s.id))
   )
 
   const liberar = async () => {
@@ -146,7 +162,7 @@ export default function TesoreriaLiberarPage() {
           ? "comprobado"
           : "liberado"
       const { error } = await sb.from("solicitudes").update({ status: newStatus }).eq("id", id)
-      if (error) continue
+      if (error) { setToast(`⚠ ${id}: ${error.message}`); setTimeout(() => setToast(null), 6000); continue }
       // Bitácora y aviso al solicitante salen juntos y de inmediato, en un solo viaje
       registros.push(registrarPaso(id, newStatus, "Liberado por tesorería", [
         { ids: [s.usuario], titulo: "Pago liberado", tipo: "liberacion", ruta: `/solicitudes/${id}`,
@@ -174,7 +190,8 @@ export default function TesoreriaLiberarPage() {
           background: selected.has(s.id) ? "var(--accent-soft)" : "var(--surface)" }}
         onClick={() => toggle(s.id)}>
         <div style={{ display:"flex", gap:12, alignItems:"center" }}>
-          {!soloConsulta && <input type="checkbox" checked={selected.has(s.id)} onChange={() => toggle(s.id)}
+          {!soloConsulta && <input type="checkbox" checked={selected.has(s.id)} disabled={!liberable(s)} onChange={() => toggle(s.id)}
+            title={liberable(s) ? undefined : "Falta capturar su póliza en SAP"}
             onClick={e => e.stopPropagation()} style={{ flexShrink:0 }}/>}
           <TipoBadge tipo={s.tipo}/>
           <div style={{ flex:1, minWidth:0 }}>
@@ -193,6 +210,9 @@ export default function TesoreriaLiberarPage() {
               textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{s.concepto}</div>
             <div style={{ display:"flex", gap:6, alignItems:"center", marginTop:2 }}>
               <span style={{ fontSize:11, color:"var(--text-3)" }}>{s.id} · {fmtFecha(s.fecha)}</span>
+              {llevaPoliza(s) && (capturado(s)
+                ? <span className="badge comprobado" style={{ fontSize:10, padding:"1px 8px 1px 6px" }}><CheckCircle2 size={11} strokeWidth={2}/> Capturado en SAP · póliza {polizas[s.id].doc}</span>
+                : <span className="badge rechazado" style={{ fontSize:10, padding:"1px 8px 1px 6px" }}><AlertTriangle size={11} strokeWidth={2}/> Sin capturar en SAP</span>)}
               {s.concepto?.includes("Saldo a favor") && (
                 <span className="badge autorizado" style={{ fontSize:10, padding:"1px 8px 1px 6px" }}>
                   <PiggyBank size={11} strokeWidth={2}/> Saldo a favor
@@ -250,9 +270,15 @@ export default function TesoreriaLiberarPage() {
           <option value="comprobacion">Comprobaciones</option>
           <option value="reembolso">Reembolsos</option>
         </select>
+        <select className="select" style={{ width:230 }} aria-label="Captura en SAP" value={filtroCaptura}
+          onChange={e => { setFiltroCaptura(e.target.value); setEnlace(null) }}>
+          <option value="todos">Captura en SAP: todos</option>
+          <option value="capturados">Reembolsos capturados en SAP</option>
+          <option value="pendientes">Reembolsos sin capturar</option>
+        </select>
         {hayFiltros && (
           <button className="btn ghost" style={{ fontSize:12 }}
-            onClick={() => { setBusqueda(""); setFiltroTipo("todos"); setDesde(""); setHasta(""); setEnlace(null) }}>Quitar filtros</button>
+            onClick={() => { setBusqueda(""); setFiltroTipo("todos"); setFiltroCaptura("todos"); setDesde(""); setHasta(""); setEnlace(null) }}>Quitar filtros</button>
         )}
       </div>
 
@@ -269,6 +295,12 @@ export default function TesoreriaLiberarPage() {
         </div>
       )}
 
+      {!loading && sinCapturar > 0 && (
+        <div style={{ padding:"10px 14px", background:"var(--warn-soft)", border:"1px solid var(--warn)", borderRadius:10, marginBottom:14, fontSize:13 }}>
+          <b>{sinCapturar} {sinCapturar === 1 ? "reembolso no se puede liberar" : "reembolsos no se pueden liberar"}</b> todavía: falta capturar su póliza en SAP.
+        </div>
+      )}
+
       {loading ? (
         <SkeletonList rows={5}/>
       ) : solicitudes.length === 0 && hayFiltros ? (
@@ -278,7 +310,7 @@ export default function TesoreriaLiberarPage() {
       ) : (
         <>
           {!soloConsulta && <button className="btn ghost" style={{ fontSize:12, marginBottom:12 }} onClick={toggleAll}>
-            {selected.size === solicitudes.length ? "Deseleccionar todo" : hayFiltros ? "Seleccionar lo que se ve" : "Seleccionar todo"}
+            {liberables.length > 0 && selected.size === liberables.length ? "Deseleccionar todo" : hayFiltros ? "Seleccionar lo que se ve" : "Seleccionar todo"}
           </button>}
           {anticipos.length > 0 && (
             <div style={{ marginBottom:16 }}>

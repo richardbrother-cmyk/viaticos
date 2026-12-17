@@ -539,6 +539,8 @@ var App = (() => {
           throw new ErrorApp(`Esta solicitud es de la divisi\xF3n ${dueno?.division || "sin divisi\xF3n"}, que no tienes asignada (${divisionesDe(c.yo).join(", ")})`, "42501");
         if (c.rol === "tesoreria" && antes.status === "validado" && despues.status !== antes.status && !adminCubre(c.yo, dueno?.division))
           throw new ErrorApp(`Este pago es de la divisi\xF3n ${dueno?.division || "sin divisi\xF3n"}, que no tienes asignada (${divisionesDe(c.yo).join(", ")})`, "42501");
+        if (antes.tipo === "reembolso" && antes.status === "validado" && ["comprobado", "liberado"].includes(despues.status) && !antes.excedente_de && !String(antes.poliza_sap || "").trim())
+          throw new ErrorApp("Este reembolso todav\xEDa no tiene su p\xF3liza capturada en SAP: no se puede liberar", "42501");
         if (!privilegiado && despues.status !== antes.status && ESTADOS_DE_APROBACION.includes(despues.status)) return false;
         return true;
       }
