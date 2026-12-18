@@ -1971,6 +1971,24 @@ Enviado por ${c.yo.nombre}.`,
     if (!id) throw new Error("Falta la carpeta de comprobantes: ejecuta la funci\xF3n setup.");
     return DriveApp.getFolderById(id);
   }
+  function urlDeLaApp() {
+    const fija = props().getProperty("APP_URL");
+    if (fija) return fija;
+    let actual = "";
+    try {
+      actual = ScriptApp.getService().getUrl() || "";
+    } catch (e) {
+    }
+    if (/\/exec$/.test(actual)) return actual;
+    return props().getProperty("APP_URL_VISTA") || actual;
+  }
+  function recordarUrl() {
+    try {
+      const actual = ScriptApp.getService().getUrl() || "";
+      if (/\/exec$/.test(actual) && props().getProperty("APP_URL_VISTA") !== actual) props().setProperty("APP_URL_VISTA", actual);
+    } catch (e) {
+    }
+  }
   function plataforma() {
     let store = null;
     return {
@@ -1980,7 +1998,7 @@ Enviado por ${c.yo.nombre}.`,
       email: () => Session.getActiveUser().getEmail() || "",
       uuid: () => Utilities.getUuid(),
       now: () => /* @__PURE__ */ new Date(),
-      appUrl: () => props().getProperty("APP_URL") || ScriptApp.getService().getUrl() || "",
+      appUrl: () => urlDeLaApp(),
       sendMail: (m) => MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.text, htmlBody: m.html, name: NOMBRE_APP }),
       mailQuota: () => MailApp.getRemainingDailyQuota(),
       fetchAll: (reqs) => UrlFetchApp.fetchAll(reqs.map((r) => ({
@@ -2050,6 +2068,7 @@ Enviado por ${c.yo.nombre}.`,
     };
   }
   function doGet() {
+    recordarUrl();
     return HtmlService.createHtmlOutputFromFile("index").setTitle(NOMBRE_APP).addMetaTag("viewport", "width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover");
   }
   function api(json) {

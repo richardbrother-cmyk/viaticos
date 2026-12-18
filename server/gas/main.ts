@@ -32,6 +32,28 @@ function carpeta(): any {
   return DriveApp.getFolderById(id)
 }
 
+/**
+ * Dirección de la app para los enlaces de los correos. Los recordatorios salen de un activador
+ * programado, y ahí Apps Script puede dar la dirección de prueba (/dev), que solo abren los editores
+ * del proyecto: a los demás les sale "No se pudo abrir el archivo". Por eso se usa la dirección
+ * publicada (/exec) que se guardó la última vez que alguien abrió la app.
+ */
+function urlDeLaApp(): string {
+  const fija = props().getProperty("APP_URL")
+  if (fija) return fija
+  let actual = ""
+  try { actual = ScriptApp.getService().getUrl() || "" } catch (e) { /* sin servicio web */ }
+  if (/\/exec$/.test(actual)) return actual
+  return props().getProperty("APP_URL_VISTA") || actual
+}
+/** Al abrir la app publicada se recuerda su dirección para los correos automáticos. */
+function recordarUrl(): void {
+  try {
+    const actual = ScriptApp.getService().getUrl() || ""
+    if (/\/exec$/.test(actual) && props().getProperty("APP_URL_VISTA") !== actual) props().setProperty("APP_URL_VISTA", actual)
+  } catch (e) { /* no impide abrir la app */ }
+}
+
 function plataforma(): Platform {
   let store: SheetsStore | null = null
   return {
@@ -39,7 +61,7 @@ function plataforma(): Platform {
     email: () => Session.getActiveUser().getEmail() || "",
     uuid: () => Utilities.getUuid(),
     now: () => new Date(),
-    appUrl: () => props().getProperty("APP_URL") || ScriptApp.getService().getUrl() || "",
+    appUrl: () => urlDeLaApp(),
     sendMail: m => MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.text, htmlBody: m.html, name: NOMBRE_APP }),
     mailQuota: () => MailApp.getRemainingDailyQuota(),
     fetchAll: (reqs: HttpReq[]) => UrlFetchApp.fetchAll(reqs.map(r => ({
@@ -96,6 +118,7 @@ function plataforma(): Platform {
 }
 
 export function doGet() {
+  recordarUrl()
   return HtmlService.createHtmlOutputFromFile("index")
     .setTitle(NOMBRE_APP)
     .addMetaTag("viewport", "width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover")
