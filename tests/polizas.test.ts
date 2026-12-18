@@ -145,3 +145,15 @@ describe("impuestos de las facturas", () => {
     expect(desgloseImpuestos({ subtotal: 1000, iva: 144, otrosImpuestos: 0, total: 1044 })).toEqual({ gasto: 900, iva: 144, otros: 0 })
   })
 })
+
+describe("clave del deudor", () => {
+  it("usa 5 posiciones hasta 4 dígitos y 6 cuando el número ya es de 5", async () => {
+    const { claveProveedor } = await import("../src/lib/polizas")
+    expect(claveProveedor("3062")).toBe("Z03062")
+    expect(claveProveedor("03062")).toBe("Z03062")
+    expect(claveProveedor("452")).toBe("Z00452")
+    expect(claveProveedor("10281")).toBe("Z010281")
+    expect(claveProveedor("010281")).toBe("Z010281")
+    expect(claveProveedor("")).toBe("")
+  })
+})

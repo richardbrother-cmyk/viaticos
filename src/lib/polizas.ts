@@ -12,10 +12,13 @@ import type { Solicitud, CuentaContable, Usuario, Centro, PolizaLinea } from "@/
  *  - "gastos": comprobaciones y reembolsos, que llevan facturas y cuentas de gasto.
  */
 export type GrupoPoliza = "anticipos" | "gastos"
-/** Clave del empleado como proveedor: Z + su número de empleado a 5 dígitos (3062 → Z03062). Vacía si no tiene número. */
+/**
+ * Clave del empleado como proveedor: Z + su número de empleado. Los números de hasta 4 dígitos van a
+ * 5 posiciones (3062 → Z03062) y los de 5 dígitos a 6 (10281 → Z010281). Vacía si no tiene número.
+ */
 export function claveProveedor(numeroEmpleado?: string | null): string {
-  const n = String(numeroEmpleado || "").replace(/\D/g, "")
-  return n ? "Z" + n.padStart(5, "0") : ""
+  const n = String(numeroEmpleado || "").replace(/\D/g, "").replace(/^0+(?=\d)/, "")
+  return n ? "Z" + n.padStart(n.length >= 5 ? 6 : 5, "0") : ""
 }
 
 /** Centros de costo SAP por clave de centro (en la división 4105). Lo capturado en el catálogo de centros manda sobre esta tabla. */
