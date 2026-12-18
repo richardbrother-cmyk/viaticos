@@ -34,3 +34,7 @@ export const marcarPoliza = (solicitudId: string, capturada: boolean, documento 
 /** Cambia el número de una cuenta contable en el catálogo y en todo lo que la usa; si el número ya existe, las une. */
 export const cambiarCuenta = (de: string, a: string, nombre: string, grupo: string) =>
   llamar<{ de: string; a: string; nombre: string; unida: boolean; comprobantes: number; partidas: number; limites: number }>("cambiarCuenta", { de, a, nombre, grupo }, true)
+
+/** Vuelve a leer del XML el IVA y los otros impuestos de las facturas de esas solicitudes (máx. 40 por llamada). */
+export const releerImpuestos = (solicitudIds: string[]) =>
+  llamar<{ leidas: number; corregidas: number; sinXml: number }>("releerImpuestos", { solicitudIds })

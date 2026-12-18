@@ -848,7 +848,7 @@ var App = (() => {
           const col = q.onConflict || SCHEMA[q.table].pk;
           filas = [];
           for (const v of [].concat(q.values || [])) {
-            const existe = c.store.rows(q.table).some((r2) => igual(r2[col], v[col]));
+            const existe = c.store.rows(q.table).some((r3) => igual(r3[col], v[col]));
             const r = existe ? actualizar(c, q.table, v, [{ col, op: "eq", val: v[col] }]) : insertar(c, q.table, [v]);
             if (existe && !r.length) throw RLS(q.table);
             filas.push(...r);
@@ -871,6 +871,45 @@ var App = (() => {
   }
   function ordenarAntes(filas, q) {
     return ordenar(filas, q.order);
+  }
+
+  // server/core/cfdiImpuestos.ts
+  var r2 = (n) => Math.round(n * 100) / 100;
+  var attr = (tag, nombre) => (tag.match(new RegExp(`\\s${nombre}="([^"]*)"`, "i")) || [])[1] || "";
+  var num = (tag, nombre) => parseFloat(attr(tag, nombre)) || 0;
+  var esIva = (tag) => {
+    const i = attr(tag, "Impuesto").toUpperCase();
+    return i === "002" || i === "IVA";
+  };
+  var etiquetas = (texto, nombre) => texto.match(new RegExp(`<(?:\\w+:)?${nombre}\\b[^>]*>`, "gi")) || [];
+  function traslados(bloque) {
+    const t = bloque.match(/<(?:\w+:)?Traslados\b[^>]*>([\s\S]*?)<\/(?:\w+:)?Traslados>/i);
+    return t ? etiquetas(t[1], "Traslado") : [];
+  }
+  function impuestosDeCfdi(xml) {
+    if (!/<(?:\w+:)?Comprobante\b/i.test(xml || "")) return null;
+    const conceptos = xml.match(/<(?:\w+:)?Concepto\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?Concepto>)/gi) || [];
+    const fin = xml.search(/<\/(?:\w+:)?Conceptos>/i);
+    const resto = fin >= 0 ? xml.slice(fin) : "";
+    const resumen = resto.match(/<(?:\w+:)?Impuestos\b[^>]*>[\s\S]*?<\/(?:\w+:)?Impuestos>/i);
+    let lista = resumen ? traslados(resumen[0]) : [];
+    if (!lista.length) lista = conceptos.flatMap((c) => traslados(c));
+    let iva = 0, otros = 0;
+    lista.forEach((t) => {
+      if (esIva(t)) iva += num(t, "Importe");
+      else otros += num(t, "Importe");
+    });
+    const locales = etiquetas(xml, "ImpuestosLocales")[0];
+    if (locales) otros += num(locales, "TotaldeTraslados");
+    const conHidrocarburos = /HidroYPetro/i.test(xml);
+    conceptos.forEach((c) => {
+      const cab = c.match(/^<[^>]*>/)[0];
+      if (!conHidrocarburos && !/^1510/.test(attr(cab, "ClaveProdServ"))) return;
+      const base = traslados(c).filter(esIva).reduce((a, t) => a + num(t, "Base"), 0);
+      const dif = num(cab, "Importe") - num(cab, "Descuento") - base;
+      if (base > 0 && dif > 5e-3) otros += dif;
+    });
+    return { iva: r2(iva), otros: r2(otros) };
   }
 
   // server/core/importar.ts
@@ -1128,7 +1167,7 @@ var App = (() => {
   // server/core/recordatorios.ts
   var DIA = 864e5;
   var esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
-  var num = (v) => parseFloat(String(v ?? 0)) || 0;
+  var num2 = (v) => parseFloat(String(v ?? 0)) || 0;
   var mxn = (n) => "$" + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   function recordatoriosAnticipos(p, o = {}) {
     const store = p.store, ahora = p.now();
@@ -1192,7 +1231,7 @@ var App = (() => {
           return;
         }
         const enlace = `${p.appUrl()}?p=${encodeURIComponent(uno ? `/solicitudes/${lista[0].s.id}` : "/solicitudes")}`;
-        const renglon = (x) => `${x.s.id} \xB7 ${x.s.concepto || "Anticipo"} \xB7 liberado hace ${x.dias} d\xEDas \xB7 por comprobar ${mxn(num(x.s.saldo_pendiente))}`;
+        const renglon = (x) => `${x.s.id} \xB7 ${x.s.concepto || "Anticipo"} \xB7 liberado hace ${x.dias} d\xEDas \xB7 por comprobar ${mxn(num2(x.s.saldo_pendiente))}`;
         const intro = `${delegado ? `${u.nombre} tiene` : "Tienes"} ${uno ? "un anticipo que ya fue pagado y sigue" : "anticipos que ya fueron pagados y siguen"} sin comprobar.`;
         const cierre = "Sube la comprobaci\xF3n con tus facturas o, si te sobr\xF3 dinero, devuelve el saldo desde la app. Mientras siga pendiente no podr\xE1s solicitar otro anticipo.";
         try {
@@ -1234,7 +1273,7 @@ Abrir en la app: ${enlace}`,
           tipo: "recordatorio",
           leida: false,
           titulo: `${delegado ? u.nombre + ": " : ""}${x.nivel === 2 ? "Segundo aviso \xB7 " : ""}Anticipo sin comprobar`,
-          cuerpo: `${x.s.id} se liber\xF3 hace ${x.dias} d\xEDas y tiene ${mxn(num(x.s.saldo_pendiente))} por comprobar.`,
+          cuerpo: `${x.s.id} se liber\xF3 hace ${x.dias} d\xEDas y tiene ${mxn(num2(x.s.saldo_pendiente))} por comprobar.`,
           solicitud_id: x.s.id,
           ref_id: x.s.id,
           created_at: sello
@@ -1309,7 +1348,7 @@ Abrir en la app: ${enlace}`,
           return;
         }
         const enlace = `${p.appUrl()}?p=${encodeURIComponent(uno ? `/solicitudes/${items[0].s.id}` : ruta)}`;
-        const renglon = (x) => `${x.s.id} \xB7 ${TIPO[String(x.s.tipo)] || x.s.tipo} de ${x.dueno?.nombre || "\u2014"} \xB7 ${mxn(num(x.s.monto))} \xB7 ${PASO[String(x.s.status)]} desde hace ${x.dias} d\xEDas`;
+        const renglon = (x) => `${x.s.id} \xB7 ${TIPO[String(x.s.tipo)] || x.s.tipo} de ${x.dueno?.nombre || "\u2014"} \xB7 ${mxn(num2(x.s.monto))} \xB7 ${PASO[String(x.s.status)]} desde hace ${x.dias} d\xEDas`;
         const intro = `${uno ? "Esta solicitud espera" : "Estas solicitudes esperan"} tu respuesta desde hace ${dias} d\xEDas o m\xE1s. Quien la pidi\xF3 no puede avanzar hasta que la atiendas.`;
         try {
           p.sendMail({
@@ -1344,7 +1383,7 @@ Abrir en la app: ${enlace}`,
           tipo: "recordatorio",
           leida: false,
           titulo: `Solicitud detenida \xB7 ${PASO[String(x.s.status)]}`,
-          cuerpo: `${x.s.id} de ${x.dueno?.nombre || "\u2014"} (${mxn(num(x.s.monto))}) espera desde hace ${x.dias} d\xEDas.`,
+          cuerpo: `${x.s.id} de ${x.dueno?.nombre || "\u2014"} (${mxn(num2(x.s.monto))}) espera desde hace ${x.dias} d\xEDas.`,
           solicitud_id: x.s.id,
           ref_id: x.s.id,
           created_at: selloNuevo
@@ -1384,13 +1423,13 @@ Abrir en la app: ${enlace}`,
     const grupos = [...porDivision.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, lista]) => ({
       titulo: `Divisi\xF3n ${d}${nombres.get(d) ? " \xB7 " + nombres.get(d) : ""}`,
       lista: lista.sort((a, b) => t(a) - t(b)),
-      total: lista.reduce((a, s) => a + num(s.monto), 0)
+      total: lista.reduce((a, s) => a + num2(s.monto), 0)
     }));
     const fecha = (s) => {
       const d = new Date(String(s.fecha || s.created_at));
       return Number.isFinite(d.getTime()) ? `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}` : "";
     };
-    const renglon = (s) => `${s.id} \xB7 ${TIPO[String(s.tipo)] || s.tipo} de ${porId.get(String(s.usuario_id))?.nombre || "\u2014"} \xB7 ${mxn(num(s.monto))} \xB7 ${fecha(s)}`;
+    const renglon = (s) => `${s.id} \xB7 ${TIPO[String(s.tipo)] || s.tipo} de ${porId.get(String(s.usuario_id))?.nombre || "\u2014"} \xB7 ${mxn(num2(s.monto))} \xB7 ${fecha(s)}`;
     const MAX = 60;
     const titulo = `${res.polizas === 1 ? "Hay 1 p\xF3liza pendiente" : `Hay ${res.polizas} p\xF3lizas pendientes`} de capturar en SAP${motivo === "cierre de mes" ? " \xB7 cierre de mes" : ""}`;
     const intro = "Comprobaciones y reembolsos que todav\xEDa no tienen documento de SAP registrado, por divisi\xF3n y de la m\xE1s antigua a la m\xE1s reciente.";
@@ -1652,6 +1691,35 @@ ${html}
     c.p.log(`Cuenta ${de} \u2192 ${nueva} (${nombre}) por ${c.realId}: ${comprobantes} comprobantes, ${partidas} partidas, ${limites} l\xEDmites`);
     return { de, a: nueva, nombre, unida: !!destino, comprobantes, partidas, limites };
   }
+  function releerImpuestos(c, a) {
+    exigir(c);
+    if (!(["admin", "demo", "contador"].includes(c.rol) || c.yo.acceso_polizas === true)) throw new ErrorAccion("No tienes acceso a p\xF3lizas");
+    const ids = new Set((a.solicitudIds || []).slice(0, 40).map(String));
+    const filas = c.store.rows("comprobantes_cfdi");
+    const cambios = [];
+    let leidas = 0, sinXml = 0;
+    filas.forEach((cf, idx) => {
+      if (!ids.has(String(cf.solicitud_id)) || !UUID_RE.test(String(cf.uuid || "").toUpperCase().trim())) return;
+      let imp = null;
+      for (const ref of [cf.archivo_xml_url, cf.archivo_url]) {
+        const texto = ref ? c.p.readFile(String(ref)) : null;
+        imp = texto && texto.length < 2e6 ? impuestosDeCfdi(texto) : null;
+        if (imp) break;
+      }
+      if (!imp) {
+        sinXml++;
+        return;
+      }
+      leidas++;
+      if ((parseFloat(String(cf.iva)) || 0) !== imp.iva || cf.otros_impuestos === null || cf.otros_impuestos === void 0 || cf.otros_impuestos === "" || (parseFloat(String(cf.otros_impuestos)) || 0) !== imp.otros)
+        cambios.push({ idx, fila: { ...cf, iva: imp.iva, otros_impuestos: imp.otros } });
+    });
+    if (cambios.length) {
+      c.store.update("comprobantes_cfdi", cambios);
+      c.invalidar("comprobantes_cfdi");
+    }
+    return { leidas, corregidas: cambios.length, sinXml };
+  }
   function borrarArchivos(c, a) {
     exigir(c);
     const registro = c.store.rows("archivos");
@@ -1781,6 +1849,7 @@ Enviado por ${c.yo.nombre}.`,
     borrarArchivos,
     zipComprobantes,
     marcarPoliza,
+    releerImpuestos,
     cambiarCuenta,
     avisar,
     validarSat,
@@ -1939,11 +2008,11 @@ Enviado por ${c.yo.nombre}.`,
       const t = this.cargar(tabla);
       const orden = Array.from(new Set(idxs)).sort((a, b) => b - a);
       for (const idx of orden) {
-        const num2 = t.nums[idx];
-        t.hoja.deleteRow(num2);
+        const num3 = t.nums[idx];
+        t.hoja.deleteRow(num3);
         t.filas.splice(idx, 1);
         t.nums.splice(idx, 1);
-        for (let i = 0; i < t.nums.length; i++) if (t.nums[i] > num2) t.nums[i]--;
+        for (let i = 0; i < t.nums.length; i++) if (t.nums[i] > num3) t.nums[i]--;
       }
     }
     /** Deja la fila en memoria igual que si se hubiera leído de la hoja. */
@@ -2057,6 +2126,14 @@ Enviado por ${c.yo.nombre}.`,
         } catch (e) {
         }
         return { ref: "drive:" + zip.getId(), url: `https://drive.google.com/file/d/${zip.getId()}/view`, datos };
+      },
+      readFile: (ref) => {
+        if (!ref.startsWith("drive:")) return null;
+        try {
+          return DriveApp.getFileById(ref.slice(6)).getBlob().getDataAsString("UTF-8");
+        } catch (e) {
+          return null;
+        }
       },
       removeFile: (ref) => {
         if (ref.startsWith("drive:")) try {

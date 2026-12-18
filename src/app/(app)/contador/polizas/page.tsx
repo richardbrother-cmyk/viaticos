@@ -10,9 +10,9 @@ import { generarPolizas, agruparPorPoliza, aSolicitudPoliza, type GrupoPoliza } 
 import { useCatalogos } from "@/hooks/useCatalogos"
 import { useUsuario } from "@/lib/UsuarioContext"
 import type { Solicitud, PolizaLinea } from "@/types"
-import { Search, Download, CheckCircle2, AlertTriangle, ChevronUp, ChevronDown } from "lucide-react"
+import { Search, Download, RefreshCw, CheckCircle2, AlertTriangle, ChevronUp, ChevronDown } from "lucide-react"
 import { StatCards } from "@/components/ui/StatCards"
-import { marcarPoliza } from "@/lib/api"
+import { marcarPoliza, releerImpuestos } from "@/lib/api"
 import { fmtFecha } from "@/lib/format"
 import { Toast } from "@/components/ui/Toast"
 import { SkeletonList } from "@/components/ui/Skeleton"
@@ -20,6 +20,8 @@ import { SkeletonList } from "@/components/ui/Skeleton"
 export default function ContadorPolizasPage() {
   const { catalogoGastos, centros, usuarios, loaded } = useCatalogos()
   const soloConsulta = useUsuario().rol === "auditor"
+  const [recarga, setRecarga] = useState(0)
+  const [releyendo, setReleyendo] = useState<string | null>(null)
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
   const [loadingData, setLoadingData] = useState(true)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -78,7 +80,7 @@ export default function ContadorPolizasPage() {
         setSolicitudes(mapped)
         setLoadingData(false)
       })
-  }, [])
+  }, [recarga])
 
   const porGrupo = useMemo(() => {
     const vacio = { anticipos: [], gastos: [] } as Record<GrupoPoliza, ReturnType<typeof agruparPorPoliza>>
@@ -94,6 +96,25 @@ export default function ContadorPolizasPage() {
   const polizas = delGrupo.filter(p => filtroCaptura === "todas" || (filtroCaptura === "capturadas") === !!capturas[p.folio || ""])
   const nCapturadas = delGrupo.filter(p => capturas[p.folio || ""]).length
   const nombreDe = (id: string | null) => usuarios.find(u => u.id === id)?.nombre || null
+
+  // Relee del XML los impuestos de las pólizas que se ven y aún no se capturan (las cargadas antes
+  // de separar IVA e IEPS no traen el dato completo). Va por tandas para no pasar el límite del servidor.
+  const releer = async () => {
+    const folios = polizas.map(p => p.folio || "").filter(f => f && !capturas[f])
+    if (!folios.length || releyendo) return
+    let leidas = 0, corregidas = 0, sinXml = 0
+    try {
+      for (let i = 0; i < folios.length; i += 20) {
+        setReleyendo(`Releyendo ${Math.min(i + 20, folios.length)} de ${folios.length}…`)
+        const r = await releerImpuestos(folios.slice(i, i + 20))
+        leidas += r.leidas; corregidas += r.corregidas; sinXml += r.sinXml
+      }
+      setToast(`✓ ${leidas} facturas releídas, ${corregidas} corregidas${sinXml ? `, ${sinXml} sin XML legible` : ""}`)
+      setRecarga(n => n + 1)
+    } catch (e) { setToast(`⚠ ${(e as Error).message}`) }
+    setReleyendo(null)
+    setTimeout(() => setToast(null), 7000)
+  }
 
   const exportarCSV = () => {
     const headers = ["Póliza","Folio","Fecha","Centro de costo","División","Cuenta","Nombre Cuenta","T/D","Debe","Haber","Concepto","Proveedor","Clave proveedor","Capturada","Documento SAP"]
@@ -117,9 +138,17 @@ export default function ContadorPolizasPage() {
           <h1 className="page-title">Pólizas contables</h1>
           <div className="page-sub">Asientos para carga en SAP (RFBIBL00)</div>
         </div>
-        <button className="btn primary" onClick={exportarCSV} disabled={polizas.length === 0}>
-          <Download size={15} strokeWidth={2}/> Exportar CSV
-        </button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {!soloConsulta && (
+            <button className="btn" onClick={releer} disabled={!!releyendo || polizas.every(p => capturas[p.folio || ""])}
+              title="Vuelve a leer del XML el IVA y los otros impuestos (IEPS de gasolina, hospedaje) de las pólizas que se ven y aún no están capturadas">
+              <RefreshCw size={15} strokeWidth={2}/> {releyendo || "Releer impuestos de XML"}
+            </button>
+          )}
+          <button className="btn primary" onClick={exportarCSV} disabled={polizas.length === 0}>
+            <Download size={15} strokeWidth={2}/> Exportar CSV
+          </button>
+        </div>
       </div>
 
       {/* Filters */}

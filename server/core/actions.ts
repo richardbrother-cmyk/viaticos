@@ -4,6 +4,7 @@
 import { Ctx, ejecutar, type Consulta } from "./engine"
 import type { Platform } from "./platform"
 import type { Row } from "./schema"
+import { impuestosDeCfdi } from "./cfdiImpuestos"
 import { importarUsuarios, importarSaldos } from "./importar"
 import { recordatoriosAnticipos, recordatoriosPendientes, recordatoriosPolizas } from "./recordatorios"
 
@@ -242,6 +243,34 @@ function cambiarCuenta(c: Ctx, a: { de: string; a: string; nombre?: string; grup
   return { de, a: nueva, nombre, unida: !!destino, comprobantes, partidas, limites }
 }
 
+/**
+ * Vuelve a leer los impuestos de las facturas ya guardadas, desde su XML. Sirve para las que se
+ * cargaron antes de separar el IVA y los otros impuestos (IEPS de combustibles, hospedaje).
+ */
+function releerImpuestos(c: Ctx, a: { solicitudIds: string[] }) {
+  exigir(c)
+  if (!(["admin", "demo", "contador"].includes(c.rol) || c.yo!.acceso_polizas === true)) throw new ErrorAccion("No tienes acceso a pólizas")
+  const ids = new Set((a.solicitudIds || []).slice(0, 40).map(String))
+  const filas = c.store.rows("comprobantes_cfdi")
+  const cambios: { idx: number; fila: Row }[] = []
+  let leidas = 0, sinXml = 0
+  filas.forEach((cf, idx) => {
+    if (!ids.has(String(cf.solicitud_id)) || !UUID_RE.test(String(cf.uuid || "").toUpperCase().trim())) return
+    let imp = null
+    for (const ref of [cf.archivo_xml_url, cf.archivo_url]) {
+      const texto = ref ? c.p.readFile(String(ref)) : null
+      imp = texto && texto.length < 2_000_000 ? impuestosDeCfdi(texto) : null
+      if (imp) break
+    }
+    if (!imp) { sinXml++; return }
+    leidas++
+    if ((parseFloat(String(cf.iva)) || 0) !== imp.iva || cf.otros_impuestos === null || cf.otros_impuestos === undefined || cf.otros_impuestos === "" || (parseFloat(String(cf.otros_impuestos)) || 0) !== imp.otros)
+      cambios.push({ idx, fila: { ...cf, iva: imp.iva, otros_impuestos: imp.otros } })
+  })
+  if (cambios.length) { c.store.update("comprobantes_cfdi", cambios); c.invalidar("comprobantes_cfdi") }
+  return { leidas, corregidas: cambios.length, sinXml }
+}
+
 function borrarArchivos(c: Ctx, a: { refs: string[] }) {
   exigir(c)
   const registro = c.store.rows("archivos")
@@ -368,7 +397,7 @@ export interface Peticion { fn: string; args?: any; como?: string | null }
 export interface Respuesta { data?: any; error?: string }
 
 const ACCIONES: Record<string, (c: Ctx, a: any) => any> = {
-  boot, adminUsuarios, preferenciaCorreo, subir, urlsDeArchivos, borrarArchivos, zipComprobantes, marcarPoliza, cambiarCuenta, avisar, validarSat, recordatorios,
+  boot, adminUsuarios, preferenciaCorreo, subir, urlsDeArchivos, borrarArchivos, zipComprobantes, marcarPoliza, releerImpuestos, cambiarCuenta, avisar, validarSat, recordatorios,
   importarSaldos: (c, a) => { try { return importarSaldos(c, a) } catch (e: any) { throw new ErrorAccion(e?.message || String(e)) } },
   importarUsuarios: (c, a) => { try { return importarUsuarios(c, a) } catch (e: any) { throw new ErrorAccion(e?.message || String(e)) } },
 }

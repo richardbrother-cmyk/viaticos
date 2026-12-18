@@ -157,3 +157,21 @@ describe("clave del deudor", () => {
     expect(claveProveedor("")).toBe("")
   })
 })
+
+describe("impuestos leídos del XML", () => {
+  const cab = '<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" SubTotal="432.78" Total="500" Version="4.0">'
+  it("gasolina: el IEPS dentro del precio va a otros impuestos", async () => {
+    const { impuestosDeCfdi } = await import("../server/core/cfdiImpuestos")
+    const { desgloseImpuestos } = await import("../src/lib/polizas")
+    const xml = `${cab}<cfdi:Conceptos><cfdi:Concepto Cantidad="17.55" ClaveProdServ="15101515" Descripcion="PREMIUM" Importe="432.781266" ObjetoImp="02"><cfdi:Impuestos><cfdi:Traslados><cfdi:Traslado Base="420.117086" Importe="67.218734" Impuesto="002" TasaOCuota="0.160000" TipoFactor="Tasa"/></cfdi:Traslados></cfdi:Impuestos><cfdi:ComplementoConcepto><h:HidroYPetro ClaveHYP="15101515"/></cfdi:ComplementoConcepto></cfdi:Concepto></cfdi:Conceptos><cfdi:Impuestos TotalImpuestosTrasladados="67.22"><cfdi:Traslados><cfdi:Traslado Base="420.12" Importe="67.22" Impuesto="002" TasaOCuota="0.160000" TipoFactor="Tasa"/></cfdi:Traslados></cfdi:Impuestos></cfdi:Comprobante>`
+    const imp = impuestosDeCfdi(xml)!
+    expect(imp).toEqual({ iva: 67.22, otros: 12.66 })
+    expect(desgloseImpuestos({ subtotal: 432.78, iva: imp.iva, otrosImpuestos: imp.otros, total: 500 })).toEqual({ gasto: 420.12, iva: 67.22, otros: 12.66 })
+  })
+  it("una factura normal no cuenta el IVA dos veces ni inventa otros impuestos", async () => {
+    const { impuestosDeCfdi } = await import("../server/core/cfdiImpuestos")
+    const xml = `${cab}<cfdi:Conceptos><cfdi:Concepto ClaveProdServ="90101501" Importe="100" ObjetoImp="02"><cfdi:Impuestos><cfdi:Traslados><cfdi:Traslado Base="100" Importe="16" Impuesto="002"/></cfdi:Traslados><cfdi:Retenciones><cfdi:Retencion Base="100" Importe="10" Impuesto="001"/></cfdi:Retenciones></cfdi:Impuestos></cfdi:Concepto></cfdi:Conceptos><cfdi:Impuestos TotalImpuestosTrasladados="16"><cfdi:Retenciones><cfdi:Retencion Importe="10" Impuesto="001"/></cfdi:Retenciones><cfdi:Traslados><cfdi:Traslado Base="100" Importe="16" Impuesto="002"/><cfdi:Traslado Base="100" Importe="8" Impuesto="003"/></cfdi:Traslados></cfdi:Impuestos><cfdi:Complemento><implocal:ImpuestosLocales TotaldeTraslados="3.00" TotaldeRetenciones="0"/></cfdi:Complemento></cfdi:Comprobante>`
+    expect(impuestosDeCfdi(xml)).toEqual({ iva: 16, otros: 11 })
+    expect(impuestosDeCfdi("no es xml")).toBeNull()
+  })
+})

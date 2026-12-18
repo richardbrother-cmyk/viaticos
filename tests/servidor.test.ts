@@ -813,3 +813,18 @@ describe("reembolsos y captura en SAP", () => {
     liberar("ANT-2026-1004", "liberado"); expect(st("ANT-2026-1004")).toBe("liberado")
   })
 })
+
+describe("releer impuestos del XML", () => {
+  it("corrige IVA y otros impuestos de las facturas ya guardadas", () => {
+    const xml = `<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" SubTotal="432.78" Total="500"><cfdi:Conceptos><cfdi:Concepto ClaveProdServ="15101515" Importe="432.781266"><cfdi:Impuestos><cfdi:Traslados><cfdi:Traslado Base="420.117086" Importe="67.218734" Impuesto="002"/></cfdi:Traslados></cfdi:Impuestos></cfdi:Concepto></cfdi:Conceptos><cfdi:Impuestos><cfdi:Traslados><cfdi:Traslado Base="420.12" Importe="67.22" Impuesto="002"/></cfdi:Traslados></cfdi:Impuestos></cfdi:Comprobante>`
+    como("usuario")
+    const { path } = llamar("subir", { ruta: "REE-2026-1002/g.xml", nombre: "g.xml", mime: "text/xml", base64: Buffer.from(xml).toString("base64") })
+    store.insert("comprobantes_cfdi", [{ id: "cf-gas", solicitud_id: "REE-2026-1002", uuid: "049F95D4-4499-436B-9C1B-905F3BAE5832", emisor: "Gasolinera", concepto: "PREMIUM",
+      subtotal: 432.78, iva: 134.44, total: 500, cuenta: "6121000005", archivo_url: path }])
+    expect(() => llamar("releerImpuestos", { solicitudIds: ["REE-2026-1002"] })).toThrow(/pólizas/)
+    como("contador")
+    expect(llamar("releerImpuestos", { solicitudIds: ["REE-2026-1002"] })).toMatchObject({ corregidas: 1 })
+    expect(store.rows("comprobantes_cfdi").find(c => c.id === "cf-gas")).toMatchObject({ iva: 67.22, otros_impuestos: 12.66 })
+    expect(llamar("releerImpuestos", { solicitudIds: ["REE-2026-1002"] })).toMatchObject({ corregidas: 0 })
+  })
+})

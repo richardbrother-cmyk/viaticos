@@ -112,6 +112,10 @@ function plataforma(): Platform {
       try { if (zip.getSharingAccess() === DriveApp.Access.PRIVATE && email && zip.getOwner().getEmail() !== email) zip.addViewer(email) } catch (e) { /* sin permiso para compartir */ }
       return { ref: "drive:" + zip.getId(), url: `https://drive.google.com/file/d/${zip.getId()}/view`, datos }
     },
+    readFile: ref => {
+      if (!ref.startsWith("drive:")) return null
+      try { return DriveApp.getFileById(ref.slice(6)).getBlob().getDataAsString("UTF-8") } catch (e) { return null }
+    },
     removeFile: ref => { if (ref.startsWith("drive:")) try { DriveApp.getFileById(ref.slice(6)).setTrashed(true) } catch (e) { /* ya no existe */ } },
     log: (...a: any[]) => console.error(...a),
   }

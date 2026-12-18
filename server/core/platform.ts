@@ -32,6 +32,8 @@ export interface Platform {
   /** URL para abrir un archivo guardado, dando acceso al correo indicado si hace falta. */
   fileUrl(ref: string, email: string): string | null
   removeFile(ref: string): void
+  /** Texto de un archivo guardado (los XML de las facturas). `null` si no se puede leer. */
+  readFile(ref: string): string | null
   /**
    * Junta varios archivos guardados en un solo ZIP y devuelve su referencia y la dirección
    * para descargarlo. Sustituye al ZIP anterior con el mismo nombre.

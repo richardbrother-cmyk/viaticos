@@ -176,6 +176,7 @@ export function plataformaDemo(o: {
       return { ref, url: `data:application/zip;base64,${archivos[ref].base64}` }
     },
     removeFile: ref => { delete archivos[ref] },
+    readFile: ref => { const f = archivos[ref]; return f ? new TextDecoder().decode(deBase64(f.base64)) : null },
     log: (...a) => console.error(...a),
   }
 }
