@@ -135,6 +135,7 @@ describe("impuestos de las facturas", () => {
     expect(l.map(x => [x.cuenta, x.debe || -x.haber])).toEqual([
       ["6002", 1225.72], ["1142000002", 589.08], ["6001", 2980], ["6122700001", 89.4], ["6999", 290], ["Z00452", -5174.2]])
     expect(l.find(x => x.cuenta === "1142000002")!.ceco).toBe("")
+    expect(l.map(x => x.uuids || "")).toEqual([U1, `${U1}, ${U2}`, U2, U2, U3, ""]) // el ticket sin folio fiscal no aparece
   })
   it("corrige el IVA guardado al doble en facturas anteriores", async () => {
     const { desgloseImpuestos } = await import("../src/lib/polizas")

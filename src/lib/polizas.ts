@@ -171,10 +171,12 @@ export function generarPolizas(
 
         // Un renglón por cuenta de gasto: las facturas de la misma cuenta se suman para capturar
         // la póliza con menos movimientos. El detalle factura por factura sigue en la solicitud.
-        const porCuenta = new Map<string, { monto: number; descs: string[] }>()
+        const porCuenta = new Map<string, { monto: number; descs: string[]; uuids: string[] }>()
         items.forEach(it => {
           if (it.monto <= 0) return
-          const g = porCuenta.get(it.cuenta) || { monto: 0, descs: [] }
+          const g = porCuenta.get(it.cuenta) || { monto: 0, descs: [], uuids: [] }
+          const folio = (it.uuid || "").trim().toUpperCase()
+          if (UUID_FISCAL.test(folio) && !g.uuids.includes(folio)) g.uuids.push(folio)
           g.monto += it.monto
           if (it.desc) g.descs.push(it.desc)
           porCuenta.set(it.cuenta, g)
@@ -188,7 +190,7 @@ export function generarPolizas(
             tipo: "C", debe: Math.round(g.monto * 100) / 100, haber: 0,
             concepto: n === 1 ? (g.descs[0] || s.concepto) : `${meta.nombre} · ${n} comprobantes · ${s.concepto}`,
             proveedor: u.nombre, usuario: u.nombre,
-            ref: s.id, _archivos: archivos })
+            ref: s.id, uuids: g.uuids.join(", "), _archivos: archivos })
         })
 
         // Lo que rebasó la tolerancia no es gasto de la empresa: se resta de la cuenta de mayor importe

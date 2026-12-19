@@ -117,11 +117,11 @@ export default function ContadorPolizasPage() {
   }
 
   const exportarCSV = () => {
-    const headers = ["Póliza","Folio","Fecha","Centro de costo","División","Cuenta","Nombre Cuenta","T/D","Debe","Haber","Concepto","Proveedor","Clave proveedor","Capturada","Documento SAP"]
+    const headers = ["Póliza","Folio","Fecha","Centro de costo","División","Cuenta","Nombre Cuenta","T/D","Debe","Haber","Concepto","Proveedor","Clave proveedor","UUIDs","Capturada","Documento SAP"]
     const rows = polizas.flatMap(p => p.movs.map((l: PolizaLinea) => [
       l.poliza, l.folio, l.fecha, l.ceco, l.division,
       l.cuenta, l.nombreCuenta, l.tipo === "C" ? "Cargo" : "Abono",
-      l.debe || "", l.haber || "", l.concepto, l.proveedor, l.claveProveedor,
+      l.debe || "", l.haber || "", l.concepto, l.proveedor, l.claveProveedor, l.uuids || "",
       capturas[l.folio] ? "Sí" : "No", capturas[l.folio]?.doc || "",
     ]))
     const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(",")).join("\n")
@@ -274,7 +274,7 @@ export default function ContadorPolizasPage() {
                         <tr>
                           <th>Cuenta</th><th>Descripción</th><th>Centro de costo</th><th>T/D</th>
                           <th className="num">Debe</th><th className="num">Haber</th>
-                          <th>Concepto</th>
+                          <th>Concepto</th><th>UUIDs</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -293,6 +293,7 @@ export default function ContadorPolizasPage() {
                             <td className="num" data-label="Haber">{l.haber > 0 ? fmtMXN(l.haber) : "—"}</td>
                             <td data-label="Concepto" style={{ fontSize: 11, maxWidth: 200, overflow: "hidden",
                               textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.concepto}</td>
+                            <td className="mono" data-label="UUIDs" style={{ fontSize: 10, maxWidth: 290, wordBreak: "break-all", color: "var(--text-2)" }}>{l.uuids || "—"}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -301,7 +302,7 @@ export default function ContadorPolizasPage() {
                           <td colSpan={4} style={{ textAlign: "right", padding: "8px 12px", fontSize: 12 }}>Total</td>
                           <td className="num">{fmtMXN(p.debe)}</td>
                           <td className="num">{fmtMXN(p.haber)}</td>
-                          <td />
+                          <td colSpan={2} />
                         </tr>
                       </tfoot>
                     </table>
